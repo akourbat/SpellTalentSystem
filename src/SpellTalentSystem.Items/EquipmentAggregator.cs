@@ -3,13 +3,12 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using SpellTalentSystem.Abilities;
-using SpellTalentSystem.Pipeline;
 
 namespace SpellTalentSystem.Items;
 
 public sealed record AggregatedEquipment(
     ImmutableArray<CharacterAttribute> AggregatedAttributes,
-    ImmutableArray<Talent> GrantedTalents,
+    ImmutableArray<PrimaryTalent> GrantedTalents,
     ImmutableDictionary<string, int> ActiveSetPieceCounts)
 {
     public StatValue<double> GetAttributeBucket(AttributeKind kind)
@@ -26,7 +25,7 @@ public static class EquipmentAggregator
         IEnumerable<ItemSetDefinition>? setDefinitions = null)
     {
         var rawAttributes = ImmutableArray.CreateBuilder<CharacterAttribute>();
-        var talents = ImmutableArray.CreateBuilder<Talent>();
+        var talents = ImmutableArray.CreateBuilder<PrimaryTalent>();
         var setCounts = new Dictionary<string, int>(StringComparer.Ordinal);
 
         foreach (var gear in equippedGear)
@@ -57,7 +56,7 @@ public static class EquipmentAggregator
     private static void CollectFromGear(
         Gear gear,
         ImmutableArray<CharacterAttribute>.Builder rawAttributes,
-        ImmutableArray<Talent>.Builder talents,
+        ImmutableArray<PrimaryTalent>.Builder talents,
         Dictionary<string, int> setCounts)
     {
         IncrementSetCount(gear.SetId, setCounts);
@@ -75,7 +74,7 @@ public static class EquipmentAggregator
     private static void CollectFromUpgrade(
         GearUpgrade upgrade,
         ImmutableArray<CharacterAttribute>.Builder rawAttributes,
-        ImmutableArray<Talent>.Builder talents,
+        ImmutableArray<PrimaryTalent>.Builder talents,
         Dictionary<string, int> setCounts)
     {
         IncrementSetCount(upgrade.SetId, setCounts);
@@ -101,7 +100,7 @@ public static class EquipmentAggregator
     private static void ApplyEffects(
         IEnumerable<ItemEffect> effects,
         ImmutableArray<CharacterAttribute>.Builder rawAttributes,
-        ImmutableArray<Talent>.Builder talents)
+        ImmutableArray<PrimaryTalent>.Builder talents)
     {
         foreach (var effect in effects)
         {

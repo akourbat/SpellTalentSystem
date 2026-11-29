@@ -9,8 +9,8 @@ namespace SpellTalentSystem.Items.Tests;
 
 public class EquipmentAggregatorTests
 {
-    private static Talent CreateDummyTalent(string id, string name) =>
-        new(Id: id, Name: name, Priority: 100, Apply: root => root);
+    private static PrimaryTalent CreateDummyTalent(string id, string name) =>
+        new(id, name, new PassiveEffect(() => null));
 
     [Fact]
     public void UpgradeSlot_Throws_WhenMismatchedUpgradeKindIsSlotted()

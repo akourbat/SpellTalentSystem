@@ -10,6 +10,14 @@ namespace SpellTalentSystem.Tests.Pipeline;
 
 public sealed class AbilityTalentPipelineTests
 {
+    private static PrimaryTalent MakeAbilityTalent(string id, string name, int priority, Func<Ability, Ability> apply) =>
+        new(id, name, new AbilityTransform(priority, root =>
+        {
+            var next = apply(root);
+            return ReferenceEquals(root, next) ? (TalentOutcome?)null : new TalentOutcome(new AbilityContribution(next)!);
+        }));
+
+
     private static PrimaryAbility CreateFrostbolt()
     {
         var chillSub = new DependentAbility(
@@ -48,43 +56,32 @@ public sealed class AbilityTalentPipelineTests
         var inc20Bonus = StatValue<double>.FromPercent(0.20);
         var inc10Bonus = StatValue<double>.FromPercent(0.10);
 
-        var flatDamageTalent = new Talent(
-            Id: "talent-flat-frost",
-            Name: "Biting Cold",
-            Priority: 100,
-            Apply: root => root.TransformTree(node => node.MapEffect(
+        var flatDamageTalent = MakeAbilityTalent("talent-flat-frost", "Biting Cold", 100,
+            root => root.TransformTree(node => node.MapEffect(
                 n => n.IsElement(new Frost()) && n.Effect.Value is DirectDamage,
                 eff => eff.Value is DirectDamage dmg
                     ? dmg with { BaseDamage = dmg.BaseDamage + flatBonus }
                     : eff)));
 
-        var increasedDamageTalent = new Talent(
-            Id: "talent-inc-frost",
-            Name: "Glacial Mastery",
-            Priority: 100,
-            Apply: root => root.TransformTree(node => node.MapEffect(
+        var increasedDamageTalent = MakeAbilityTalent("talent-inc-frost", "Glacial Mastery", 100,
+            root => root.TransformTree(node => node.MapEffect(
                 n => n.IsElement(new Frost()) && n.Effect.Value is DirectDamage,
                 eff => eff.Value is DirectDamage dmg
                     ? dmg with { BaseDamage = dmg.BaseDamage + inc20Bonus }
                     : eff)));
 
-        var moreDamageTalent = new Talent(
-            Id: "talent-more-frost",
-            Name: "Shatter Focus",
-            Priority: 100,
-            Apply: root => root.TransformTree(node => node.MapEffect(
+        var moreDamageTalent = MakeAbilityTalent("talent-more-frost", "Shatter Focus", 100,
+            root => root.TransformTree(node => node.MapEffect(
                 n => n.IsElement(new Frost()) && n.Effect.Value is DirectDamage,
                 eff => eff.Value is DirectDamage dmg
                     ? dmg with { BaseDamage = dmg.BaseDamage + inc10Bonus }
                     : eff)));
 
         var forward = AbilityTalentPipeline.ApplyTalentsAndExpand(
-            frostbolt,
-            [flatDamageTalent, increasedDamageTalent, moreDamageTalent]);
+            frostbolt, [flatDamageTalent, increasedDamageTalent, moreDamageTalent]);
 
         var reversed = AbilityTalentPipeline.ApplyTalentsAndExpand(
-            frostbolt,
-            [moreDamageTalent, increasedDamageTalent, flatDamageTalent]);
+            frostbolt, [moreDamageTalent, increasedDamageTalent, flatDamageTalent]);
 
         var forwardDmg = Assert.IsType<DirectDamage>(forward.ElementAt(0).Ability.Effect.Value);
         var reversedDmg = Assert.IsType<DirectDamage>(reversed.ElementAt(0).Ability.Effect.Value);
@@ -102,27 +99,20 @@ public sealed class AbilityTalentPipelineTests
         var frostbolt = CreateFrostbolt();
         var pyroBonus = StatValue<double>.FromPercent(0.25);
 
-        var frostfireConversion = new Talent(
-            Id: "transform-frostfire",
-            Name: "Frostfire Infusion",
-            Priority: 0,
-            Apply: root => root is PrimaryAbility p && p.IsElement(new Frost())
+        var frostfireConversion = MakeAbilityTalent("transform-frostfire", "Frostfire Infusion", 0,
+            root => root is PrimaryAbility p && p.IsElement(new Frost())
                 ? p with { Nature = new ElementalNature(new Fire()) }
                 : root);
 
-        var pyromancy = new Talent(
-            Id: "enrich-pyromancy",
-            Name: "Pyromancy",
-            Priority: 100,
-            Apply: root => root.TransformTree(node => node.MapEffect(
+        var pyromancy = MakeAbilityTalent("enrich-pyromancy", "Pyromancy", 100,
+            root => root.TransformTree(node => node.MapEffect(
                 n => n.IsElement(new Fire()) && n.Effect.Value is DirectDamage,
                 eff => eff.Value is DirectDamage dmg
                     ? dmg with { BaseDamage = dmg.BaseDamage + pyroBonus }
                     : eff)));
 
         var resolved = AbilityTalentPipeline.ApplyTalentsAndExpand(
-            frostbolt,
-            [pyromancy, frostfireConversion]);
+            frostbolt, [pyromancy, frostfireConversion]);
 
         var rootNode = resolved.ElementAt(0);
         Assert.True(rootNode.Ability.IsElement(new Fire()));
@@ -131,7 +121,6 @@ public sealed class AbilityTalentPipelineTests
         Assert.Equal(312.5, dmg.BaseDamage.Resolve());
         Assert.Equal<string>(["transform-frostfire", "enrich-pyromancy"], rootNode.AppliedTalentIds);
     }
-
     [Fact]
     public void TraitTalent_CanAttachPrimaryAbilityChild_WithIndependentInternalCooldown()
     {
@@ -152,11 +141,8 @@ public sealed class AbilityTalentPipelineTests
             castTimeSeconds: StatValue<double>.FromBase(0.0),
             cooldownSeconds: StatValue<double>.FromBase(12.0));
 
-        var shatteringCritTrait = new Talent(
-            Id: "trait-shattering-nova",
-            Name: "Shattering Nova",
-            Priority: 10,
-            Apply: root => root.IsElement(new Frost())
+        var shatteringCritTrait = MakeAbilityTalent("trait-shattering-nova", "Shattering Nova", 10,
+            root => root.IsElement(new Frost())
                 ? root.AddSubAbility(iceNovaProc)
                 : root);
 
@@ -170,11 +156,12 @@ public sealed class AbilityTalentPipelineTests
         var spawnedPrimary = Assert.IsType<PrimaryAbility>(spawnedNode.Ability);
         Assert.Equal(12.0, spawnedPrimary.CooldownSeconds.Resolve());
     }
+
     [Fact]
     public void ReactivePipeline_EmitsUpdatedTree_WhenTalentIsEquippedOrUnequipped()
     {
         using var baseAbilities = new SourceCache<PrimaryAbility, string>(a => a.Id);
-        using var activeTalents = new SourceCache<Talent, string>(t => t.Id);
+        using var activeTalents = new SourceCache<PrimaryTalent, string>(t => t.Id);
 
         ImmutableArray<ResolvedAbilityNode>? latestTree = null;
 
@@ -188,11 +175,8 @@ public sealed class AbilityTalentPipelineTests
         Assert.Equal(2, latestTree!.Value.Length);
 
         var chillBonus = StatValue<double>.FromFlat(2.0);
-        var extendChill = new Talent(
-            Id: "talent-deep-freeze",
-            Name: "Deep Freeze",
-            Priority: 100,
-            Apply: root => root.TransformTree(node => node.MapEffect(
+        var extendChill = MakeAbilityTalent("talent-deep-freeze", "Deep Freeze", 100,
+            root => root.TransformTree(node => node.MapEffect(
                 n => n.Nature.Value is SoftControlNature(var ctrl) && ctrl.Value is Chilled,
                 eff => eff.Value is ApplyStatus status
                     ? status with { DurationSeconds = status.DurationSeconds + chillBonus }
@@ -245,11 +229,8 @@ public sealed class AbilityTalentPipelineTests
             cooldownSeconds: StatValue<double>.FromBase(4.0),
             subAbilities: [chainLightning]);
 
-        var cyclicTrait = new Talent(
-            Id: "trait-recursive-overload",
-            Name: "Recursive Overload",
-            Priority: 10,
-            Apply: root => root.Id == "chain-lightning"
+        var cyclicTrait = MakeAbilityTalent("trait-recursive-overload", "Recursive Overload", 10,
+            root => root.Id == "chain-lightning"
                 ? root.AddSubAbility(staticDischarge)
                 : root);
 
