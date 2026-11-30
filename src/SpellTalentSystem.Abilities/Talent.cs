@@ -21,7 +21,16 @@ public union TalentBehavior(
     AbilityTransform, PassiveEffect, SelfReactiveEffect, ResolutionEffect, TargetReactiveEffect);
 
 // Closed hierarchy mirroring PrimaryAbility / DependentAbility
-public closed record Talent(string Id, string Name, TalentBehavior Behavior);
+public closed record Talent(
+    string Id,
+    string Name,
+    TalentBehavior Behavior,
+    ImmutableArray<TalentEffect> Effects = default)
+{
+    public ImmutableArray<TalentEffect> Effects { get; init; } =
+        Effects.IsDefault ? ImmutableArray<TalentEffect>.Empty : Effects;
+}
+
 
 public sealed record PrimaryTalent(
     string Id, string Name, TalentBehavior Behavior, ImmutableArray<DependentTalent> SubTalents = default)

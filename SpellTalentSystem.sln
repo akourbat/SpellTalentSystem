@@ -9,8 +9,6 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SpellTalentSystem.Pipeline"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SpellTalentSystem.Tests", "tests\SpellTalentSystem.Tests\SpellTalentSystem.Tests.csproj", "{0240B7FA-5F8B-439E-8034-75AE062165E0}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SpellTalentSystem.Showcase", "src\SpellTalentSystem.Showcase\SpellTalentSystem.Showcase.csproj", "{0C1C1FCF-5FBC-4F32-B468-228E25C991D3}"
-EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SpellTalentSystem.Attributes", "src\SpellTalentSystem.Attributes\SpellTalentSystem.Attributes.csproj", "{45360C92-01C4-4B0B-B09D-DF8564619F5D}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{827E0CD3-B72D-47B6-A68D-7590B98EB39B}"
