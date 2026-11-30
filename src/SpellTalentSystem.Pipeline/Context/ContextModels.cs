@@ -25,6 +25,5 @@ public closed record ContextEntry(string Key)
     public sealed record Vital(string Key, string Name, double Value) : ContextEntry(Key);
     public sealed record EquippedWeapon(string Key, string SlotName, string WeaponType) : ContextEntry(Key);
     public sealed record StatusEffectEntry(string Key, string EffectId, int Stacks, DateTimeOffset? ExpiresAt) : ContextEntry(Key);
-    public sealed record GrantedAbility(string Key, Ability Ability) : ContextEntry(Key);
     public sealed record ActiveTalentEffect(string Key, TalentEffect Effect) : ContextEntry(Key);
 }

@@ -1,0 +1,142 @@
+<svg class="light" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060.65 777" width="1060.65" height="777" id="me79162__root" data-diagram-type="ascii">
+  <style data-mercat-style="universal">.mercat text{font-family:'Google Sans',Roboto,Arial,sans-serif;fill:var(--m-text);dominant-baseline:central}.mercat .m-node .m-shape{fill:var(--m-node-fill);stroke:var(--m-node-stroke);stroke-width:1.5px}.mercat .m-edge .m-path{fill:none;stroke:var(--m-line);stroke-width:1.5px}.mercat .m-note .m-shape{fill:var(--m-note-fill);stroke:var(--m-note-stroke);stroke-width:1px}.mercat .m-note .m-label{fill:var(--m-note-text)}.mercat .t-heading{font-size:14px;font-weight:600}.mercat .t-label{font-size:13px;font-weight:500}</style>
+  <style data-mercat-style="theme-light">#me79162__root{--m-bg:#ffffff;--m-text:#1f1f1f;--m-line:#545454;--m-node-fill:#f8f9fa;--m-node-stroke:#747775;--m-note-fill:#fef9e7;--m-note-stroke:#f39c12;--m-note-text:#1f1f1f}</style>
+  <style data-mercat-style="theme-dark">#me79162__root.dark{--m-bg:#1f1f1f;--m-text:#e3e3e3;--m-line:#bfbfbf;--m-node-fill:#2d2e30;--m-node-stroke:#8e918f;--m-note-fill:#69550d;--m-note-stroke:#f39c12;--m-note-text:#e3e3e3}</style>
+  <style data-mercat-style="type">#me79162__root .outer-box{fill:var(--m-text);stroke:var(--m-node-stroke);stroke-width:1.75px;fill-opacity:0.06}#me79162__root .rect-pill,#me79162__root .stadium-pill{fill:var(--m-bg);stroke:var(--m-node-stroke);stroke-width:1.5px}#me79162__root .header-text{fill:var(--m-text);font-size:14px;font-weight:600;white-space:pre}#me79162__root .label-text{fill:var(--m-text);font-size:13px;font-weight:500;white-space:pre}#me79162__root .arrow-line,#me79162__root .bus-line{fill:none;stroke:var(--m-line);stroke-width:1.5px;stroke-linecap:round;stroke-linejoin:round}#me79162__root .annotation-text{fill:var(--m-text);font-size:12px;font-weight:500;white-space:pre}</style>
+  <style data-mercat-style="diagram">#me79162__root text{font-family:Google Sans Mono, Roboto Mono, monospace}</style>
+  <g class="mercat mercat-ascii">
+    <defs>
+      <marker id="me79162__mk-arrow" refX="9.45" refY="3.4" markerWidth="10.8" markerHeight="6.8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+        <path d="M 0 0 L 10.8 3.4 L 0 6.8 Z" class="m-marker" fill="var(--m-line)" stroke="none"/>
+      </marker>
+    </defs>
+    <g class="m-node shape outer cluster" id="me79162__node__n0" data-role="step">
+      <rect x="722.65" y="146" width="323" height="154" class="m-shape outer-box"/>
+      <text x="879.9" y="179" class="m-label t-heading header-text" text-anchor="middle">Stage 1: BaseContext (Derived)</text>
+      <text x="879.9" y="201" class="m-label t-heading header-text" text-anchor="middle">IObservableCache&lt;ContextEntry&gt;</text>
+      <text x="879.9" y="223" class="m-label t-heading header-text" text-anchor="middle">• AttributeStat (StatValue)</text>
+      <text x="879.9" y="245" class="m-label t-heading header-text" text-anchor="middle">• Vital ("vital:CurrentHealth")</text>
+      <text x="879.9" y="267" class="m-label t-heading header-text" text-anchor="middle">• EquippedWeapon ("weapon:...")</text>
+    </g>
+    <g class="m-node shape outer cluster" id="me79162__node__n1" data-role="step">
+      <rect x="722.65" y="388" width="323" height="88" class="m-shape outer-box"/>
+      <text x="879.9" y="421" class="m-label t-heading header-text" text-anchor="middle">Stage 2 Conditional Talents</text>
+      <text x="879.9" y="443" class="m-label t-heading header-text" text-anchor="middle">(ForPlayer -&gt; Grants / None)</text>
+    </g>
+    <g class="m-node shape outer cluster" id="me79162__node__n2" data-role="step">
+      <rect x="722.65" y="564" width="323" height="198" class="m-shape outer-box"/>
+      <text x="879.9" y="597" class="m-label t-heading header-text" text-anchor="middle">Stage 2: Context (Derived)</text>
+      <text x="879.9" y="619" class="m-label t-heading header-text" text-anchor="middle">IObservableCache&lt;ContextEntry&gt;</text>
+      <text x="879.9" y="641" class="m-label t-heading header-text" text-anchor="middle">• AttributeValue (Final double)</text>
+      <text x="879.9" y="663" class="m-label t-heading header-text" text-anchor="middle">• Vital / EquippedWeapon</text>
+      <text x="879.9" y="685" class="m-label t-heading header-text" text-anchor="middle">• GrantedAbility</text>
+      <text x="879.9" y="707" class="m-label t-heading header-text" text-anchor="middle">• ActiveTalentEffect (Ability/</text>
+      <text x="879.9" y="729" class="m-label t-heading header-text" text-anchor="middle">Combat / Defensive)</text>
+    </g>
+    <g class="m-node shape inner" id="me79162__node__n3" data-role="step">
+      <rect x="19.15" y="15" width="140.5" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
+      <text x="89.4" y="25" class="m-label t-label label-text" text-anchor="middle">Base Attributes</text>
+    </g>
+    <g class="m-node shape inner" id="me79162__node__n4" data-role="step">
+      <rect x="19.15" y="37" width="140.5" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
+      <text x="89.4" y="47" class="m-label t-label label-text" text-anchor="middle">Gear Attributes</text>
+    </g>
+    <g class="m-node shape inner" id="me79162__node__n5" data-role="step">
+      <rect x="444.15" y="37" width="123.5" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
+      <text x="505.9" y="47" class="m-label t-label label-text" text-anchor="middle">Unconditional</text>
+    </g>
+    <g class="m-node shape inner" id="me79162__node__n6" data-role="step">
+      <rect x="649.7" y="37" width="137.4" height="20" rx="10" ry="10" class="m-shape stadium-pill"/>
+      <text x="718.4" y="47" class="m-label t-label label-text" text-anchor="middle">AttributeKind</text>
+    </g>
+    <g class="m-node shape inner" id="me79162__node__n7" data-role="step">
+      <rect x="18.1" y="59" width="74.6" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
+      <text x="55.4" y="69" class="m-label t-label label-text" text-anchor="middle">Talents</text>
+    </g>
+    <g class="m-node shape inner" id="me79162__node__n8" data-role="step">
+      <rect x="18.1" y="81" width="74.6" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
+      <text x="55.4" y="91" class="m-label t-label label-text" text-anchor="middle">Weapons</text>
+    </g>
+    <g class="m-node shape inner" id="me79162__node__n9" data-role="step">
+      <rect x="17.75" y="103" width="66.8" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
+      <text x="51.15" y="113" class="m-label t-label label-text" text-anchor="middle">Vitals</text>
+    </g>
+    <g class="m-node shape inner" id="me79162__node__n10" data-role="step">
+      <rect x="15" y="125" width="199.8" height="20" rx="10" ry="10" class="m-shape stadium-pill"/>
+      <text x="114.9" y="135" class="m-label t-label label-text" text-anchor="middle">Future: StatusEffects</text>
+    </g>
+    <g class="m-node shape inner" id="me79162__node__n11" data-role="step">
+      <rect x="503.65" y="499" width="378.5" height="20" rx="10" ry="10" class="m-shape stadium-pill"/>
+      <text x="692.9" y="509" class="m-label t-label label-text" text-anchor="middle">Stage-1 StatValue + Stage-2 Bonus StatValue</text>
+    </g>
+    <g class="m-edge" id="me79162__edge__n3__pt__0" data-role="connector">
+      <line x1="159.65" y1="25" x2="191.4" y2="25" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="me79162__edge__n4__a0__0" data-role="connector">
+      <line x1="159.65" y1="47" x2="219.8" y2="47" class="m-path arrow-line" marker-end="url(#me79162__mk-arrow)"/>
+    </g>
+    <g class="m-edge" id="me79162__edge__a0__n5__0" data-role="connector">
+      <line x1="408.15" y1="47" x2="442.8" y2="47" class="m-path arrow-line" marker-end="url(#me79162__mk-arrow)"/>
+    </g>
+    <g class="m-edge" id="me79162__edge__n5__n6__0" data-role="connector">
+      <line x1="567.65" y1="47" x2="648.35" y2="47" class="m-path arrow-line" marker-end="url(#me79162__mk-arrow)"/>
+    </g>
+    <g class="m-edge" id="me79162__edge__n6__a2__0" data-role="connector">
+      <line x1="787.1" y1="47" x2="814.8" y2="47" class="m-path arrow-line" marker-end="url(#me79162__mk-arrow)"/>
+    </g>
+    <g class="m-edge" id="me79162__edge__n7__pt__0" data-role="connector">
+      <line x1="92.7" y1="69" x2="191.4" y2="69" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="me79162__edge__n8__pt__0" data-role="connector">
+      <line x1="92.7" y1="91" x2="888.4" y2="91" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="me79162__edge__n9__pt__0" data-role="connector">
+      <line x1="84.55" y1="113" x2="888.4" y2="113" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="me79162__edge__n10__pt__0" data-role="connector">
+      <line x1="214.8" y1="135" x2="276.4" y2="135" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="me79162__edge__pt__pt__0" data-role="connector">
+      <line x1="191.4" y1="25" x2="191.4" y2="69" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="me79162__edge__pt__pt__1" data-role="connector">
+      <line x1="276.4" y1="69" x2="276.4" y2="135" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="me79162__edge__pt__pt__2" data-role="connector">
+      <line x1="888.4" y1="69" x2="888.4" y2="133.65" class="m-path arrow-line" marker-end="url(#me79162__mk-arrow)"/>
+    </g>
+    <g class="m-edge" id="me79162__edge__n0__a3__0" data-role="connector">
+      <line x1="888.4" y1="300" x2="888.4" y2="325.6" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="me79162__edge__a3__n1__0" data-role="connector">
+      <line x1="888.4" y1="340.4" x2="888.4" y2="388" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="me79162__edge__n0__a3__1" data-role="connector">
+      <line x1="884.15" y1="300" x2="884.15" y2="325.6" class="m-path arrow-line"/>
+    </g>
+    <g class="m-edge" id="me79162__edge__a3__n1__1" data-role="connector">
+      <line x1="884.15" y1="340.4" x2="884.15" y2="386.65" class="m-path arrow-line" marker-end="url(#me79162__mk-arrow)"/>
+    </g>
+    <g class="m-edge" id="me79162__edge__n1__n11__0" data-role="connector">
+      <line x1="888.4" y1="476" x2="888.4" y2="499" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="me79162__edge__n1__n2__0" data-role="connector">
+      <line x1="884.15" y1="476" x2="884.15" y2="562.65" class="m-path arrow-line" marker-end="url(#me79162__mk-arrow)"/>
+    </g>
+    <g class="m-node m-note" id="me79162__note__a0" data-role="annotation">
+      <text x="229.65" y="47" class="m-label t-label annotation-text" text-anchor="start">Unified Stream (.Or)</text>
+    </g>
+    <g class="m-node m-note" id="me79162__note__a1" data-role="annotation">
+      <text x="612.15" y="47" class="m-label t-label annotation-text" text-anchor="start">Group</text>
+    </g>
+    <g class="m-node m-note" id="me79162__note__a2" data-role="annotation">
+      <text x="824.65" y="47" class="m-label t-label annotation-text" text-anchor="start">StatValue&lt;double&gt;</text>
+    </g>
+    <g class="m-node m-note" id="me79162__note__a3" data-role="annotation">
+      <text x="629.15" y="333" class="m-label t-label annotation-text" text-anchor="start">BaseContext.Watch(WatchKeys) + DistinctUntilChanged()</text>
+    </g>
+    <g class="m-node m-note" id="me79162__note__a4" data-role="annotation">
+      <text x="887.15" y="509" class="m-label t-label annotation-text" text-anchor="start">.Resolve()</text>
+    </g>
+  </g>
+</svg>

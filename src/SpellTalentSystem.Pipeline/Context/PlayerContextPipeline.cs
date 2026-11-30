@@ -66,7 +66,6 @@ public sealed class PlayerContextPipeline : IDisposable
             .AsObservableCache();
 
         BaseView = BaseContext.AsView();
-
         // Stage 2: Conditional talents watch Stage-1 BaseContext keys via .Watch(...) + .DistinctUntilChanged()
         var conditionalOutputs = unified
             .Filter(c => c is ContributionSource.ConditionalTalent)
@@ -94,6 +93,7 @@ public sealed class PlayerContextPipeline : IDisposable
                             Kind: group.Key,
                             Bonus: items.Aggregate(default(StatValue<double>), (acc, a) => acc + a.Stat)))))
             .AsObservableCache();
+
         var stage1StatEntries = BaseContext.Connect()
             .Filter(e => e is ContextEntry.AttributeStat)
             .Transform(e => (ContextEntry.AttributeStat)e);
@@ -114,14 +114,8 @@ public sealed class PlayerContextPipeline : IDisposable
             .Transform(x => (ContextEntry)new ContextEntry.AttributeValue(
                 PlayerContextCacheExtensions.AttributeKey(x.Kind),
                 x.Kind,
-                x.Bonus.Resolve())).ChangeKey(e => e.Key); ;
-
-        var stage2GrantedAbilities = latestConditionalOutputs
-            .TransformMany(
-                item => item.Output is TalentOutput.Grants { GrantedAbilities: var abs } && !abs.IsDefaultOrEmpty
-                    ? abs.Select(a => (ContextEntry)new ContextEntry.GrantedAbility($"granted:{item.Key}:{a.Id}", a))
-                    : Enumerable.Empty<ContextEntry>(),
-                e => e.Key);
+                x.Bonus.Resolve()))
+            .ChangeKey(e => e.Key);
 
         var stage2AbilityMods = unified
             .Filter(c => c is ContributionSource.AbilityModifier)
@@ -135,15 +129,54 @@ public sealed class PlayerContextPipeline : IDisposable
             .Or(stage2ConditionalOnlyAttrs)
             .Or(_weapons.Connect().Transform(w => (ContextEntry)w))
             .Or(_vitals.Connect().Transform(v => (ContextEntry)v))
-            .Or(stage2GrantedAbilities)
             .Or(stage2AbilityMods)
             .Or(stage2CombatTalents)
             .AsObservableCache();
 
         View = Context.AsView();
 
+        // Dedicated Stage-1-Hydrated EnrichedAbilities Cache
+        var unconditionalGrantedAbilities = _talents.Connect()
+            .TransformMany(ExtractUnconditionalGrantedAbilities, a => a.Id);
+
+        var conditionalGrantedAbilities = latestConditionalOutputs
+            .TransformMany(
+                item => item.Output is TalentOutput.Grants { GrantedAbilities: var abs } && !abs.IsDefaultOrEmpty
+                    ? abs.AsEnumerable()
+                    : Enumerable.Empty<Ability>(),
+                a => a.Id);
+
+        var rawAbilityPool = _abilities.Connect()
+            .Or(unconditionalGrantedAbilities)
+            .Or(conditionalGrantedAbilities);
+
+        var orderedAbilityModifiers = unified
+            .Filter(c => c is ContributionSource.AbilityModifier)
+            .Transform(c => (c.Key, Effect: ((ContributionSource.AbilityModifier)c).Effect))
+            .ToCollection()
+            .Select(list => list
+                .OrderBy(x => x.Effect.Priority)
+                .ThenBy(x => x.Key, StringComparer.Ordinal)
+                .Select(x => x.Effect)
+                .ToArray())
+            .StartWith(Array.Empty<TalentEffect>());
+
+        var stage1HydrationTrigger = stage1Stats
+            .Or(_weapons.Connect().Transform(w => (ContextEntry)w))
+            .ToCollection()
+            .Select(_ => Unit.Default)
+            .StartWith(Unit.Default);
+
+        EnrichedAbilities = FlattenObservables(
+                rawAbilityPool.Transform(rawAbility =>
+                    orderedAbilityModifiers
+                        .CombineLatest(stage1HydrationTrigger, (mods, _) => EnrichAbilityWithStage1(rawAbility, mods, BaseView))
+                        .DistinctUntilChanged()))
+            .AsObservableCache();
+
         _disposables.Add(BaseContext);
         _disposables.Add(Context);
+        _disposables.Add(EnrichedAbilities);
         _disposables.Add(stage2MergedAttrs);
         _disposables.Add(conditionalByKind);
         _disposables.Add(conditionalOutputs.Connect());
@@ -155,11 +188,14 @@ public sealed class PlayerContextPipeline : IDisposable
         _disposables.Add(_abilities);
         _disposables.Add(_vitals);
     }
-
     public IObservableCache<ContextEntry, string> BaseContext { get; }
     public IObservableCache<ContextEntry, string> Context { get; }
+    public IObservableCache<Ability, string> EnrichedAbilities { get; }
     public IPlayerContextView BaseView { get; }
     public IPlayerContextView View { get; }
+
+    public void EquipAbility(Ability ability) => _abilities.AddOrUpdate(ability);
+    public void UnequipAbility(string abilityId) => _abilities.Remove(abilityId);
 
     public void SetEquipmentAttributes(string sourceKey, IEnumerable<CharacterAttribute> attributes)
     {
@@ -187,6 +223,17 @@ public sealed class PlayerContextPipeline : IDisposable
     public void SetCurrentHealth(double health) =>
         _vitals.AddOrUpdate(new ContextEntry.Vital(PlayerContextCacheExtensions.VitalKey("CurrentHealth"), "CurrentHealth", health));
 
+    private static Ability EnrichAbilityWithStage1(Ability ability, IReadOnlyList<TalentEffect> modifiers, IPlayerContextView stage1View)
+    {
+        var current = ability;
+        for (int i = 0; i < modifiers.Count; i++)
+        {
+            if (modifiers[i].Execute(new TalentInput.ForAbility(current, stage1View)) is TalentOutput.ModifiedAbility { Ability: var next })
+                current = next;
+        }
+        return current;
+    }
+
     private IObservable<TalentOutput> EvaluateConditional(TalentEffect effect, IPlayerContextView baseView)
     {
         IObservable<Unit> trigger = effect.WatchKeys.IsEmpty
@@ -197,6 +244,24 @@ public sealed class PlayerContextPipeline : IDisposable
             .StartWith(Unit.Default)
             .Select(_ => effect.Execute(new TalentInput.ForPlayer(baseView)))
             .DistinctUntilChanged();
+    }
+
+    private static IEnumerable<Ability> ExtractUnconditionalGrantedAbilities(PrimaryTalent talent)
+    {
+        foreach (var node in TalentResolver.Flatten(talent))
+        {
+            for (int i = 0; i < node.Effects.Length; i++)
+            {
+                var eff = node.Effects[i];
+                if (eff.ExpectedInput == TalentInputKind.Empty &&
+                    eff.Execute(TalentInput.Empty.Instance) is TalentOutput.Grants { GrantedAbilities: var abs } &&
+                    !abs.IsDefaultOrEmpty)
+                {
+                    foreach (var a in abs)
+                        yield return a;
+                }
+            }
+        }
     }
 
     private static IEnumerable<ContributionSource> ExtractTalentContributions(PrimaryTalent talent)
