@@ -159,7 +159,10 @@ public sealed class PlayerContextPipeline : IDisposable
                 .ThenBy(x => x.Key, StringComparer.Ordinal)
                 .Select(x => x.Effect)
                 .ToArray())
-            .StartWith(Array.Empty<TalentEffect>());
+            .StartWith(Array.Empty<TalentEffect>())
+            .Replay(1)
+            .RefCount();
+
 
         var stage1HydrationTrigger = stage1Stats
             .Or(_weapons.Connect().Transform(w => (ContextEntry)w))
