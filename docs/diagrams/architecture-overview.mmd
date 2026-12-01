@@ -1,0 +1,40 @@
+flowchart TB
+    subgraph Abilities["SpellTalentSystem.Abilities (Leaf Domain Models)"]
+        STAT["StatValue&lt;T&gt;<br/>(Base + Flat) * (1 + Increased%)"]
+        ATTR["CharacterAttribute &amp; AttributeKind"]
+        ABIL["Ability (PrimaryAbility / DependentAbility)<br/>Nature · Targeting · Delivery · Effect"]
+        STATCLS["StatusClassification &amp; PlayerFlag<br/>Boons · Conditions · CC · Unique · Flags"]
+        TAL["Talent (PrimaryTalent / DependentTalent)<br/>ImmutableArray&lt;TalentEffect&gt;"]
+        CONTRIB["ContextContribution (Unified DU)<br/>Attribute · Vitals · WeaponLoadout · Status · Flag · Talent · GrantedAbility"]
+    end
+
+    subgraph Attributes["SpellTalentSystem.Attributes"]
+        SHEET["AttributeSheet<br/>Crit · Boon/Cond Duration · ResolveStatusDuration"]
+    end
+
+    subgraph Items["SpellTalentSystem.Items"]
+        GEAR["GameItem (Gear · GearUpgrade · Consumable · Simple)<br/>UpgradeSlot · ItemSetDefinition"]
+        AGG["EquipmentAggregator &amp; ToContributions()"]
+    end
+
+    subgraph Pipeline["SpellTalentSystem.Pipeline"]
+        REG["StatusEffectRegistry<br/>Intensity &amp; Duration Stacking · IScheduler Expiration"]
+        PIPE["PlayerContextPipeline<br/>Single-Stage Unified Stream"]
+        POOL[("AbilityPool Cache<br/>(Raw, Unhydrated Abilities)")]
+        CTX[("PlayerContext Cache<br/>(Attributes, Vitals, Weapons, Statuses, Flags, TalentEffects)")]
+        RESOLVE["AbilityTalentPipeline<br/>On-Demand HydrateAndApply"]
+    end
+
+    subgraph Tests["SpellTalentSystem.Tests"]
+        XUNIT["xUnit + TestScheduler Verification"]
+    end
+
+    Abilities --> Attributes
+    Abilities --> Items
+    Abilities --> Pipeline
+    Items --> Pipeline
+    PIPE --> POOL
+    PIPE --> CTX
+    POOL -->|Cast / UI Hover| RESOLVE
+    CTX -->|IPlayerContextView + ActiveTalentEffects| RESOLVE
+    Abilities & Attributes & Items & Pipeline --> Tests

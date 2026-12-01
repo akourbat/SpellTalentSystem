@@ -1,184 +1,189 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
+using System.Collections.Immutable;
 using DynamicData;
+using Microsoft.Reactive.Testing;
 using SpellTalentSystem.Abilities;
-using SpellTalentSystem.Attributes;
-using SpellTalentSystem.Pipeline;
 using SpellTalentSystem.Pipeline.Context;
 using Xunit;
 
-namespace SpellTalentSystem.Tests.Pipeline;
+namespace SpellTalentSystem.Tests;
 
-public sealed class PlayerContextPipelineTests
+public class PlayerContextPipelineTests
 {
-    private static PrimaryTalent MakeTalentV2(string id, string name, params TalentEffect[] effects) =>
-    new(id, name, new PassiveEffect(() => null))
-    {
-        Effects = [.. effects]
-    };
+    private static PrimaryAbility CreateSlashAbility(double baseDamage = 100.0) => new(
+        id: "slash",
+        name: "Slash",
+        nature: new PhysicalNature(new Slashing()),
+        targeting: new SingleTarget(new StatValue<double>(130.0), new Enemies()),
+        delivery: new InstantDelivery(),
+        effect: new DirectDamage(new StatValue<double>(baseDamage), new StatValue<double>(0.8)),
+        castTimeSeconds: new StatValue<double>(0.5),
+        cooldownSeconds: new StatValue<double>(0.0));
+
+    private static PrimaryAbility CreateArcingSliceAbility() => new(
+        id: "arcing-slice",
+        name: "Arcing Slice",
+        nature: new PhysicalNature(new Slashing()),
+        targeting: new SingleTarget(new StatValue<double>(180.0), new Enemies()),
+        delivery: new InstantDelivery(),
+        effect: new DirectDamage(new StatValue<double>(250.0), new StatValue<double>(1.2)),
+        castTimeSeconds: new StatValue<double>(0.75),
+        cooldownSeconds: new StatValue<double>(8.0));
 
 
     [Fact]
-    public void Stage1_Stores_StatValue_And_Stage2_Resolves_Combined_StatValue()
-    {
-        using var pipeline = new PlayerContextPipeline(
-            baseAttributes: AttributeSheet.CreateLevel80Base().Attributes
-                .Select(kvp => CharacterAttribute.FromKind(kvp.Key, kvp.Value)),
-            initialHealth: 11_000);
-
-        // Unconditional +200 Flat Power
-        pipeline.EquipTalent(MakeTalentV2("t_strength", "Peak Performance",
-            TalentEffect.UnconditionalStats(new PrimaryAttribute(new Power(StatValue<double>.FromFlat(200))))));
-
-        // Conditional +10% Power while wielding Greatsword (watches weapon:MainHand)
-        pipeline.EquipTalent(MakeTalentV2("t_gs", "Forceful Greatsword",
-            TalentEffect.ConditionalStats(
-                ctx => ctx.GetWeapon("MainHand") == "Greatsword",
-                ["weapon:MainHand"],
-                new PrimaryAttribute(new Power(StatValue<double>.FromPercent(0.10))))));
-
-        // Before Greatsword: Stage 1 has Base=1000, Flat=200; Stage 2 resolves to 1200
-        var s1 = (ContextEntry.AttributeStat)pipeline.BaseContext.Lookup("attr:Power").Value;
-        Assert.Equal(1000, s1.Stat.Base);
-        Assert.Equal(200, s1.Stat.FlatModifier);
-        Assert.Equal(1200, pipeline.Context.GetAttribute(AttributeKind.Power));
-
-        // Equip Greatsword: (1000 + 200) * 1.10 = 1320
-        pipeline.SetEquippedWeapon("MainHand", "Greatsword");
-        Assert.Equal(1320, pipeline.Context.GetAttribute(AttributeKind.Power), precision: 6);
-
-        // Unequip Greatsword: back to 1200
-        pipeline.SetEquippedWeapon("MainHand", null);
-        Assert.Equal(1200, pipeline.Context.GetAttribute(AttributeKind.Power), precision: 6);
-    }
-
-    [Fact]
-    public void Conditional_Health_Threshold_Does_Not_ReEmit_Within_Threshold()
-    {
-        using var pipeline = new PlayerContextPipeline(
-            baseAttributes:
-            [
-                new PrimaryAttribute(new Vitality(StatValue<double>.FromBase(900))), // MaxHealth = 900*10 + 1000 = 10,000
-                new SecondaryAttribute(new Ferocity(StatValue<double>.FromBase(100)))
-            ],
-            initialHealth: 10_000);
-
-        pipeline.EquipTalent(MakeTalentV2("t_scholar", "Scholar's Focus",
-            TalentEffect.ConditionalStats(
-                ctx => ctx.HealthPercent > 0.75,
-                ["vital:CurrentHealth", "attr:Vitality"],
-                new SecondaryAttribute(new Ferocity(StatValue<double>.FromFlat(200))))));
-
-        var emissions = new List<double>();
-        using var sub = pipeline.Context.WatchAttribute(AttributeKind.Ferocity).Subscribe(emissions.Add);
-
-        Assert.Equal([300.0], emissions);
-
-        pipeline.SetCurrentHealth(8_000); // Still 80% > 75% -> no Stage-2 Ferocity emission!
-        Assert.Equal([300.0], emissions);
-
-        pipeline.SetCurrentHealth(5_000); // Drops to 50% -> emits 100.0 once
-        Assert.Equal([300.0, 100.0], emissions);
-    }
-
-    [Fact]
-    public void Revenant_MultiEffect_Talent_Splits_Into_ForCombat_And_ForDefensive_Entries()
+    public void ConditionalTalent_ReactsTo_VitalsThreshold_And_RoutesGrantedAbility_To_AbilityPool()
     {
         using var pipeline = new PlayerContextPipeline();
 
-        pipeline.EquipTalent(MakeTalentV2("rev_corrupted_pact", "Corrupted Pact",
-            TalentEffect.CombatAbility(100, (ability, _) => ability),
-            TalentEffect.DefensiveMitigation(100, (msg, _) => msg with { RawDamage = msg.RawDamage * 1.20 })));
+        var lastStand = new PrimaryTalent(
+            id: "last-stand",
+            name: "Last Stand",
+            effects:
+            [
+                TalentEffect.ConditionalGrants(
+                    predicate: p => p.HealthPercent <= 0.5,
+                    watchKeys: [PlayerContextCacheExtensions.VitalsKey],
+                    attributes: [new PrimaryAttribute(new Toughness(new StatValue<double>(300.0)))],
+                    grantedAbilities: [CreateArcingSliceAbility()])
+            ]);
 
-        var active = pipeline.Context.Items.OfType<ContextEntry.ActiveTalentEffect>().ToList();
-        Assert.Equal(2, active.Count);
-        Assert.Contains(active, e => e.Effect.ExpectedInput == TalentInputKind.ForCombat);
-        Assert.Contains(active, e => e.Effect.ExpectedInput == TalentInputKind.ForDefensive);
+        pipeline.SetBaseAttribute(new PrimaryAttribute(new Toughness(new StatValue<double>(1000.0))));
+        pipeline.EquipTalent(lastStand);
+
+        // Above 50% HP: inactive
+        pipeline.SetVitals(new VitalsSnapshot(CurrentHealth: 8000, MaxHealth: 10000));
+        Assert.Equal(1000.0, pipeline.View.GetAttribute(AttributeKind.Toughness), precision: 3);
+        Assert.False(pipeline.AbilityPool.Lookup("arcing-slice").HasValue);
+        Assert.DoesNotContain(pipeline.Context.Items, e => e.Key.Contains("arcing-slice"));
+
+        // Drop to 40% HP: Toughness increases and Arcing Slice routes to AbilityPool
+        pipeline.SetVitals(new VitalsSnapshot(CurrentHealth: 4000, MaxHealth: 10000));
+        Assert.Equal(1300.0, pipeline.View.GetAttribute(AttributeKind.Toughness), precision: 3);
+        Assert.True(pipeline.AbilityPool.Lookup("arcing-slice").HasValue);
+
+        // Heal back to 75% HP: withdrawn cleanly
+        pipeline.SetVitals(new VitalsSnapshot(CurrentHealth: 7500, MaxHealth: 10000));
+        Assert.Equal(1000.0, pipeline.View.GetAttribute(AttributeKind.Toughness), precision: 3);
+        Assert.False(pipeline.AbilityPool.Lookup("arcing-slice").HasValue);
     }
+
     [Fact]
-    public void EnrichedAbilities_Hydrates_From_Stage1_And_Ignores_Stage2_Transient_Changes()
+    public void ConditionalTalent_ReactsTo_WeaponLoadout_And_PlayerFlags()
     {
-        using var pipeline = new PlayerContextPipeline(
-            baseAttributes:
+        using var pipeline = new PlayerContextPipeline();
+
+        var greatswordMastery = new PrimaryTalent(
+            id: "gs-mastery",
+            name: "Greatsword Mastery",
+            effects:
             [
-                new PrimaryAttribute(new Power(StatValue<double>.FromBase(1000))),
-                new PrimaryAttribute(new Vitality(StatValue<double>.FromBase(900))) // MaxHealth = 10,000
-            ],
-            initialHealth: 10_000);
+                TalentEffect.ConditionalStats(
+                    predicate: p => p.Weapons.IsWielding("Greatsword") && p.HasFlag(PlayerFlag.InCombat),
+                    watchKeys: [PlayerContextCacheExtensions.WeaponsKey, PlayerContextCacheExtensions.FlagKey(PlayerFlag.InCombat)],
+                    new PrimaryAttribute(new Power(new StatValue<double>(250.0))))
+            ]);
 
-        var slash = new PrimaryAbility(
-            id: "slash",
-            name: "Slash",
-            nature: new PhysicalNature(new Slashing()),
-            targeting: new SingleTarget(130.0, new Enemies()),
-            delivery: new InstantDelivery(),
-            effect: new DirectDamage(100.0, 1.0),
-            castTimeSeconds: 0.5,
-            cooldownSeconds: 4.0);
+        pipeline.SetBaseAttribute(new PrimaryAttribute(new Power(new StatValue<double>(1000.0))));
+        pipeline.EquipTalent(greatswordMastery);
 
-        var arcingSlice = new PrimaryAbility(
-            id: "arcing-slice",
-            name: "Arcing Slice",
-            nature: new PhysicalNature(new Slashing()),
-            targeting: new ConeTarget(180.0, 120.0, 5, new Enemies()),
-            delivery: new InstantDelivery(),
-            effect: new DirectDamage(250.0, 1.5),
-            castTimeSeconds: 0.75,
-            cooldownSeconds: 8.0);
+        // Equip Greatsword out of combat -> still 1000
+        pipeline.SetWeapons(new EquippedWeapons.TwoHanded("Greatsword"));
+        Assert.Equal(1000.0, pipeline.View.GetAttribute(AttributeKind.Power), precision: 3);
 
-        pipeline.EquipAbility(slash);
+        // Enter combat -> 1250
+        pipeline.SetFlag(PlayerFlag.InCombat, true);
+        Assert.Equal(1250.0, pipeline.View.GetAttribute(AttributeKind.Power), precision: 3);
 
-        // 1. ForAbility modifier scaling with Stage-1 Power (+10% of Stage-1 Power added as flat BaseDamage)
-        pipeline.EquipTalent(MakeTalentV2("t_power_scale", "Brute Force",
-            TalentEffect.ModifyAbility(100, (ability, stage1) => ability.MapEffect(
-                a => a.Effect.Value is DirectDamage,
-                eff => eff.Value is DirectDamage dmg
-                    ? dmg with { BaseDamage = dmg.BaseDamage + StatValue<double>.FromFlat(stage1.GetAttribute(AttributeKind.Power) * 0.10) }
-                    : eff))));
+        // Swap to Dual-Wield Dagger/Pistol -> back to 1000
+        pipeline.SetWeapons(new EquippedWeapons.DualWield("Dagger", "Pistol"));
+        Assert.Equal(1000.0, pipeline.View.GetAttribute(AttributeKind.Power), precision: 3);
+    }
 
-        // 2. Conditional talent granting Arcing Slice while wielding Greatsword (and NOT polluting Stage-2 Context!)
-        pipeline.EquipTalent(new PrimaryTalent("t_gs_burst", "Greatsword Burst", new PassiveEffect(() => null))
-        {
-            Effects =
+    [Fact]
+    public void StatusEffects_Support_IntensityAndDurationStacking_Expiration_And_ConditionalTalents()
+    {
+        var scheduler = new TestScheduler();
+        using var pipeline = new PlayerContextPipeline(scheduler: scheduler);
+
+        StatusClassification might = new BoonType(new Might());
+        StatusClassification fury = new BoonType(new Fury());
+
+        pipeline.StatusEffects.RegisterDefinition(new StatusDefinition(might, StackingBehavior.Intensity, MaxStacks: 25));
+        pipeline.StatusEffects.RegisterDefinition(new StatusDefinition(fury, StackingBehavior.Duration, MaxStacks: 1, MaxDuration: TimeSpan.FromSeconds(30)));
+
+        var empoweredMight = new PrimaryTalent(
+            id: "empowered-might",
+            name: "Empowered Might",
+            effects:
             [
-                new TalentEffect(
-                    TalentInputKind.ForPlayer,
-                    0,
-                    input => input is TalentInput.ForPlayer { Player: var p } && p.GetWeapon("MainHand") == "Greatsword"
-                        ? new TalentOutput.Grants(default, [arcingSlice])
-                        : TalentOutput.None.Instance,
-                    ["weapon:MainHand"])
-            ]
-        });
+                TalentEffect.ConditionalStats(
+                    predicate: p => p.GetStatusStacks(might) >= 10,
+                    watchKeys: [PlayerContextCacheExtensions.StatusKey(might)],
+                    new SecondaryAttribute(new Ferocity(new StatValue<double>(150.0))))
+            ]);
 
-        // 3. Stage-2 conditional Power boost while HP > 75% (must NOT trigger idle EnrichedAbilities recomputation!)
-        pipeline.EquipTalent(MakeTalentV2("t_stage2_only", "Peak Power",
-            TalentEffect.ConditionalStats(
-                ctx => ctx.HealthPercent > 0.75,
-                ["vital:CurrentHealth", "attr:Vitality"],
-                new PrimaryAttribute(new Power(StatValue<double>.FromFlat(500))))));
+        pipeline.EquipTalent(empoweredMight);
 
-        var enrichedEmissions = new List<Ability>();
-        using var sub = pipeline.EnrichedAbilities.Watch("slash").Subscribe(c => enrichedEmissions.Add(c.Current));
+        // Apply 6 stacks of Might for 10s -> below threshold
+        pipeline.StatusEffects.Apply(might, TimeSpan.FromSeconds(10), stacks: 6);
+        Assert.Equal(6, pipeline.View.GetStatusStacks(might));
+        Assert.Equal(0.0, pipeline.View.GetAttribute(AttributeKind.Ferocity), precision: 3);
 
-        // Initial: Stage-1 Power = 1000 -> Slash BaseDamage = 100 + 100 = 200; Arcing Slice not granted yet
-        Assert.Single(enrichedEmissions);
-        var initialSlashDmg = Assert.IsType<DirectDamage>(pipeline.EnrichedAbilities.Lookup("slash").Value.Effect.Value);
-        Assert.Equal(200.0, initialSlashDmg.BaseDamage.Resolve());
-        Assert.False(pipeline.EnrichedAbilities.Lookup("arcing-slice").HasValue);
+        // Apply 8 more stacks -> 14 stacks (intensity stacking) -> triggers +150 Ferocity!
+        pipeline.StatusEffects.Apply(might, TimeSpan.FromSeconds(10), stacks: 8);
+        Assert.Equal(14, pipeline.View.GetStatusStacks(might));
+        Assert.Equal(150.0, pipeline.View.GetAttribute(AttributeKind.Ferocity), precision: 3);
 
-        // Drop HP to 50%: Stage-2 Power drops by 500, but EnrichedAbilities does NOT recompute!
-        pipeline.SetCurrentHealth(5_000);
-        Assert.Single(enrichedEmissions);
+        // Apply 20 more stacks -> capped at 25
+        pipeline.StatusEffects.Apply(might, TimeSpan.FromSeconds(10), stacks: 20);
+        Assert.Equal(25, pipeline.View.GetStatusStacks(might));
 
-        // Equip Greatsword: Arcing Slice appears in EnrichedAbilities (and is also enriched by Brute Force -> 250 + 100 = 350!)
-        pipeline.SetEquippedWeapon("MainHand", "Greatsword");
-        Assert.True(pipeline.EnrichedAbilities.Lookup("arcing-slice").HasValue);
-        var burstDmg = Assert.IsType<DirectDamage>(pipeline.EnrichedAbilities.Lookup("arcing-slice").Value.Effect.Value);
-        Assert.Equal(350.0, burstDmg.BaseDamage.Resolve());
+        // Duration stacking on Fury: 8s + 8s = 16s, stacks capped at 1
+        pipeline.StatusEffects.Apply(fury, TimeSpan.FromSeconds(8), stacks: 1);
+        pipeline.StatusEffects.Apply(fury, TimeSpan.FromSeconds(8), stacks: 1);
+        Assert.Equal(1, pipeline.View.GetStatusStacks(fury));
 
-        // Stage-2 Context has zero ability entries
-        Assert.DoesNotContain(pipeline.Context.Items, e => e.Key.StartsWith("granted:", StringComparison.Ordinal));
+        // Advance TestScheduler by 11s -> Might expires (10s), Fury still active (16s)!
+        scheduler.AdvanceBy(TimeSpan.FromSeconds(11).Ticks);
+        Assert.Equal(0, pipeline.View.GetStatusStacks(might));
+        Assert.Equal(0.0, pipeline.View.GetAttribute(AttributeKind.Ferocity), precision: 3);
+        Assert.Equal(1, pipeline.View.GetStatusStacks(fury));
+
+        // Advance another 6s (total 17s) -> Fury expires too
+        scheduler.AdvanceBy(TimeSpan.FromSeconds(6).Ticks);
+        Assert.Equal(0, pipeline.View.GetStatusStacks(fury));
+    }
+
+    [Fact]
+    public void OnDemandAbilityHydration_HydratesFromContext_And_AppliesModifiers()
+    {
+        using var pipeline = new PlayerContextPipeline();
+
+        var bruteForce = new PrimaryTalent(
+            id: "brute-force",
+            name: "Brute Force",
+            effects:
+            [
+                TalentEffect.ModifyAbility(priority: 10, (ability, _) =>
+                {
+                    if (ability.Effect.Value is not DirectDamage dd)
+                        return null;
+                    var boosted = dd with { BaseDamage = dd.BaseDamage with { FlatModifier = dd.BaseDamage.FlatModifier + 100.0 } };
+                    return ability is PrimaryAbility p ? p with { Effect = boosted } : ability;
+                })
+            ]);
+
+        pipeline.SetBaseAttribute(new PrimaryAttribute(new Power(new StatValue<double>(1000.0))));
+        pipeline.EquipTalent(bruteForce);
+        pipeline.EquipAbility(CreateSlashAbility(100.0));
+
+        // Raw ability in AbilityPool is untouched (100.0)
+        var raw = pipeline.AbilityPool.Lookup("slash").Value;
+        Assert.Equal(100.0, ((DirectDamage)raw.Effect.Value!).BaseDamage.Resolve(), precision: 3);
+
+        // On-demand resolution: 100 base + 1000 Power + 100 Brute Force = 1200.0
+        var hydrated = pipeline.ResolveAbility("slash");
+        Assert.Equal(1200.0, ((DirectDamage)hydrated.Effect.Value!).BaseDamage.Resolve(), precision: 3);
     }
 }

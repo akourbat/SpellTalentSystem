@@ -1,0 +1,25 @@
+flowchart LR
+    subgraph Sources["Source Caches"]
+        BA["Base Attributes"]
+        EXT["External Contributions<br/>(Gear · Upgrades · Sets)"]
+        TAL["Equipped Talents"]
+        STS["StatusEffectRegistry"]
+        VIT["VitalsSnapshot<br/>(HP · MaxHP · Barrier · Endurance)"]
+        WPN["EquippedWeapons<br/>(Unarmed · TwoHanded · DualWield)"]
+        FLG["PlayerFlags<br/>(InCombat · Downed · Dead · Stealthed · Flanking)"]
+        COND["Conditional Grants"]
+    end
+
+    BA & EXT & TAL & STS & VIT & WPN & FLG & COND --> UNI["Unified ContextContribution Stream<br/>(TransformMany + Or)"]
+
+    UNI -->|"GrantedAbility (+ Base Abilities)"| POOL[("AbilityPool Cache<br/>(Raw, Unhydrated)")]
+    UNI -->|"Attribute → Group by Kind"| ATTR["StatValue&lt;double&gt; Sum"]
+    UNI -->|"Vitals · Weapons · Status · Flag · TalentEffect"| NONATTR["Non-Attribute Entries"]
+
+    ATTR & NONATTR --> CTX[("PlayerContext Cache<br/>IObservableCache&lt;ContextEntry, string&gt;")]
+
+    CTX -.->|"Watch non-attr keys<br/>+ DistinctUntilChanged()"| FORPLAYER["ForPlayer Conditional Talents"]
+    FORPLAYER -.-> COND
+
+    POOL -->|"On-Demand Cast / UI Hover"| RESOLVE["AbilityTalentPipeline.HydrateAndApply"]
+    CTX -->|"IPlayerContextView + ActiveTalentEffects"| RESOLVE

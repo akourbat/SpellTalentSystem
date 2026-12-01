@@ -3,25 +3,27 @@ using System;
 namespace SpellTalentSystem.Abilities;
 
 /// <summary>
-/// Read-only & reactive projection over Stage-1 (BaseContext) or Stage-2 (Context) PlayerContext caches.
+/// Read-only & reactive projection over the unified PlayerContext cache.
 /// </summary>
 public interface IPlayerContextView
 {
-    double CurrentHealth { get; }
-    double MaxHealth { get; }
-    double HealthPercent { get; }
+    VitalsSnapshot Vitals { get; }
+    double CurrentHealth => Vitals.CurrentHealth;
+    double MaxHealth => Vitals.MaxHealth;
+    double HealthPercent => Vitals.HealthPercent;
+    IObservable<VitalsSnapshot> WatchVitals();
+
+    EquippedWeapons Weapons { get; }
+    IObservable<EquippedWeapons> WatchWeapons();
 
     double GetAttribute(AttributeKind kind);
+    StatValue<double> GetAttributeBucket(AttributeKind kind);
     IObservable<double> WatchAttribute(AttributeKind kind);
 
-    double GetVital(string name);
-    IObservable<double> WatchVital(string name);
+    int GetStatusStacks(StatusClassification status);
+    bool HasStatus(StatusClassification status) => GetStatusStacks(status) > 0;
+    IObservable<int> WatchStatusStacks(StatusClassification status);
 
-    string? GetWeapon(string slotName);
-    IObservable<string?> WatchWeapon(string slotName);
-
-    int GetEffectStacks(string effectId);
-    IObservable<int> WatchEffectStacks(string effectId);
-
-    bool HasEffect(string effectId) => GetEffectStacks(effectId) > 0;
+    bool HasFlag(PlayerFlag flag);
+    IObservable<bool> WatchFlag(PlayerFlag flag);
 }

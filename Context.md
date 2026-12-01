@@ -1,78 +1,108 @@
-# Project Context — Reactive RPG Spell, Talent & Attribute Engine (.NET 10 / C# 15)
+# SpellTalentSystem — Architecture & Session Checkpoint
 
-## Core Architecture & Design Principles
-- **Reactive Functional Core:** Powered by `System.Reactive` + `DynamicData` (`SourceCache`, `IObservableCache`, `.Or(...)`, `.Watch(...)`, `.DistinctUntilChanged()`).
-- **C# 15 Closed Record Discriminated Unions:** Used across domain models (`CharacterAttribute`, `Ability`, `AbilityEffect`, `TalentInput`, `TalentOutput`, `ContributionSource`, `ContextEntry`).
-- **Leaf Project Purity:** `SpellTalentSystem.Abilities` has **zero** internal or third-party reactive dependencies.
-- **Composite Stat Math:** All attribute values remain in composite `StatValue<double>` (`Base`, `FlatModifier`, `IncreasedPercent`) through Stage 1 and Stage 2 combination, calling `.Resolve()` only when emitting final Stage-2 `ContextEntry.AttributeValue`.
-- **Two-Phase Ability Hydration:**
-  1. **Bar / Idle Phase (`EnrichedAbilities`):** Hydrated strictly from **Stage-1 (`BaseContext`)** unconditional attributes/weapons + `ForAbility` modifiers so transient combat state (HP ticks, Might stacks, Stage-2 conditionals) never recomputes idle abilities.
-  2. **Cast-Time Phase (`CombatResolver`):** Re-hydrates the single cast ability against **Stage-2 (`Context`)** effective attributes and executes `ForCombat` / `ForDefensive` talents on demand.
+## 1. Current State & Build Status
+- **Build & Tests:** `Abilities`, `Attributes`, `Pipeline`, `Items`, and `Tests` compile with **0 errors** and **100% passing unit tests**.
+- **Stack:** .NET / C# 15 (`union` types, `closed record` hierarchies), `System.Reactive`, `DynamicData`, `xUnit`, `Microsoft.Reactive.Testing`.
+- **Showcase:** Excluded from the active solution while core models and pipelines are refined.
 
-## Solution Structure & Completed Milestones
-1. **`SpellTalentSystem.Abilities` (Zero-Dependency Leaf)**
-   - `StatValue<T>` (`StatValue.cs`), `CharacterAttribute` union (`CharacterAttribute.cs`), `Ability` & `AbilityEffect` unions.
-   - `IPlayerContextView.cs`: Read-only synchronous view (`GetAttribute`, `GetVital`, `GetWeapon`, `GetEffectStacks`, `HealthPercent`) over derived context caches.
-   - `TalentV2.cs` + `Talent.cs`: Signature-driven `TalentInput` (`Empty`, `ForPlayer`, `ForAbility`, `ForCombat`, `ForDefensive`), `TalentOutput` (`None`, `Grants`, `ModifiedAbility`, `MitigatedMessage`), and `TalentEffect` with `WatchKeys` scoping.
-2. **`SpellTalentSystem.Attributes`**
-   - `AttributeSheet` (Level 80 base stats, derived combat math).
-3. **`SpellTalentSystem.Pipeline`**
-   - `AbilityTalentPipeline`: Reactive ability bar enrichment.
-   - `Context/ContextModels.cs`: `ContributionSource` union (`UnconditionalAttribute`, `ConditionalTalent`, `AbilityModifier`, `CombatTalent`) and `ContextEntry` union (`AttributeStat`, `AttributeValue`, `Vital`, `EquippedWeapon`, `StatusEffectEntry`, `ActiveTalentEffect`).
-   - `Context/PlayerContextCacheExtensions.cs`: `.Get...()`, `.Watch...()`, and `.AsView()` over `IObservableCache<ContextEntry, string>`.
-   - `Context/PlayerContextPipeline.cs`: Two-stage derived cache DAG (`BaseContext` -> `Context`) plus dedicated Stage-1-hydrated `EnrichedAbilities` (`IObservableCache<Ability, string>`).
-4. **`SpellTalentSystem.Items`**
-   - Equipment, weapons, runes, sigils, and `EquipmentAggregator`.
-5. **`SpellTalentSystem.Tests`**
-   - All unit tests green (`Showcase` removed from solution).
+## 2. Completed in This Session
+1. **Unified Leaf Models (`SpellTalentSystem.Abilities`):**
+   - `StatusClassification.cs`: Unified `BoonType`, `ConditionType`, `HardControlType`, `SoftControlType` + `UniqueStatus`, `StatusDefinition`, `ActiveStatus`, `StackingBehavior`, and `PlayerFlag`.
+   - `AbilityEffect.cs`: Merged `ApplyBoon` into `ApplyStatus(StatusClassification Status, StatValue<TimeSpan> Duration, StatValue<int> Stacks)`.
+   - `Talent.cs`: Unified `PrimaryTalent` and `DependentTalent` around `ImmutableArray<TalentEffect> Effects` (`Empty`, `ForPlayer`, `ForAbility`, `ForCombat`, `ForDefensive`) with non-attribute `WatchKeys` validation (`attr:*` rejected).
+   - `ContextContribution.cs`: Added unified union (`Attribute`, `Vitals`, `WeaponLoadout`, `Status`, `Flag`, `Talent`, `GrantedAbility`), `VitalsSnapshot`, and `EquippedWeapons`.
+   - `CharacterAttribute.cs`: Replaced boxing `object LeafValue` with typed pattern matching.
+2. **Aligned Items (`SpellTalentSystem.Items`):**
+   - Standardized `Effects` across `Gear`, `GearUpgrade`, and `ConsumableItem`; added `.ToContributions()` projections.
+3. **Single-Stage Pipeline & Status Effects (`SpellTalentSystem.Pipeline`):**
+   - Replaced the two-tier context caches with a single `Context` cache (`IObservableCache<ContextEntry, string>`) plus a separate raw `AbilityPool` cache (`IObservableCache<Ability, string>`).
+   - Moved ability hydration + talent application to on-demand (`AbilityTalentPipeline.HydrateAndApply` / `PlayerContextPipeline.ResolveAbility`).
+   - Added `StatusEffectRegistry` with intensity/duration stacking, caps, and `IScheduler` expiration.
+## 3. Current Model & Pipeline Diagrams
 
-## Architecture Diagram (Current State)
+### Domain Model Relationships
+```mermaid
+classDiagram
+    class Ability {
+        <<closed record>>
+        +string Id
+        +string Name
+        +AbilityNature Nature
+        +AbilityTargeting Targeting
+        +AbilityDelivery Delivery
+        +AbilityEffect Effect
+        +ImmutableArray~DependentAbility~ SubAbilities
+    }
+    class Talent {
+        <<closed record>>
+        +string Id
+        +string Name
+        +ImmutableArray~TalentEffect~ Effects
+    }
+    class GameItem {
+        <<closed record>>
+        +string Id
+        +string Name
+        +ItemLifecycle Lifecycle
+    }
+    class Gear {
+        +GearCategory Category
+        +string? SetId
+        +ImmutableArray~ItemEffect~ Effects
+        +ImmutableArray~UpgradeSlot~ UpgradeSlots
+    }
+    class ActiveStatus {
+        +StatusClassification Classification
+        +int Stacks
+        +TimeSpan? RemainingDuration
+        +DateTimeOffset? ExpiresAt
+    }
+    class ContextContribution {
+        <<closed record>>
+        +string Key
+    }
+
+    GameItem <|-- Gear
+    GameItem <|-- GearUpgrade
+    GameItem <|-- ConsumableItem
+    GameItem <|-- SimpleItem
+    Gear ..> ContextContribution : ToContributions()
+    Talent ..> ContextContribution : ExtractTalentContributions()
+    ActiveStatus ..> ContextContribution : Status
+    Ability ..> ContextContribution : GrantedAbility
 ```
-  [Base Attributes] ──┐
-  [Gear Attributes] ──┼──> Unified Stream (.Or) ──> [Unconditional] ──> Group(AttributeKind) ──> StatValue<double>
-  [Talents] ──────────┘         │                                                                       │
-  [Weapons] ────────────────────┼───────────────────────────────────────────────────────────────────────┤
-  [Vitals] ─────────────────────┼───────────────────────────────────────────────────────────────────────┤
-  (Next: StatusEffects) ────────┘                                                                       ▼
-                                                                                     ┌────────────────────────────────────┐
-                                                                                     │  Stage 1: BaseContext (Derived)    │
-                                                                                     │  IObservableCache<ContextEntry>    │
-                                                                                     │  • AttributeStat (StatValue)       │
-                                                                                     │  • Vital ("vital:CurrentHealth")   │
-                                                                                     │  • EquippedWeapon ("weapon:...")   │
-                                                                                     └───────────┬──────────────┬─────────┘
-                                                                                                 │              │
-                                              ┌──────────────────────────────────────────────────┘              │
-                                              ▼                                                                 ▼
-                 ┌─────────────────────────────────────────┐                      BaseContext.Watch(WatchKeys) + DistinctUntilChanged()
-                 │  EnrichedAbilities (Derived Cache)      │                                                    │
-                 │  IObservableCache<Ability, string>      │                                                    ▼
-                 │  • Equipped .Or Talent-Granted          │                      ┌────────────────────────────────────┐
-                 │  • ForAbility + Stage-1 BaseView        │                      │  Stage 2 Conditional Talents       │
-                 │  • Zero recompute on Stage-2 churn      │                      │  (ForPlayer -> Grants / None)      │
-                 └─────────────────────────────────────────┘                      └──────────────────┬─────────────────┘
-                                                                                                     │
-                                                                        (Stage-1 StatValue + Stage-2 Bonus StatValue).Resolve()
-                                                                                                     │
-                                                                                                     ▼
-                                                                                  ┌────────────────────────────────────┐
-                                                                                  │  Stage 2: Context (Derived)        │
-                                                                                  │  IObservableCache<ContextEntry>    │
-                                                                                  │  • AttributeValue (Final double)   │
-                                                                                  │  • Vital / EquippedWeapon          │
-                                                                                  │  • ActiveTalentEffect (Ability/    │
-                                                                                  │    Combat / Defensive)             │
-                                                                                  └────────────────────────────────────┘
+
+### Reactive Data Flow (`PlayerContextPipeline`)
+```mermaid
+flowchart LR
+    subgraph Sources
+        BA[Base Attributes]
+        EXT[Gear / Set Contributions]
+        TAL[Equipped Talents]
+        STS[StatusEffectRegistry]
+        VIT[VitalsSnapshot]
+        WPN[EquippedWeapons]
+        FLG[PlayerFlags]
+        COND[Conditional Grants]
+    end
+
+    BA & EXT & TAL & STS & VIT & WPN & FLG & COND --> UNI[Unified ContextContribution Stream]
+
+    UNI -->|GrantedAbility| POOL[(AbilityPool Cache)]
+    UNI -->|Attribute -> Group by Kind| ATTR[Attribute StatValue Sum]
+    UNI -->|Vitals / Weapons / Status / Flag / TalentEffect| NONATTR[Non-Attribute Entries]
+
+    ATTR & NONATTR --> CTX[(PlayerContext Cache)]
+
+    CTX -.->|Watch non-attr keys\nDistinctUntilChanged| FORPLAYER[ForPlayer Conditional Talents]
+    FORPLAYER -.-> COND
+
+    POOL -->|On-Demand Cast / Hover| RESOLVE[AbilityTalentPipeline.HydrateAndApply]
+    CTX -->|IPlayerContextView + ActiveTalentEffects| RESOLVE
 ```
 
-## Upcoming Milestones (Next Cycles)
-1. **StatusEffects Cache & `.Or(...)` Integration (Next Pass)**
-   - `StatusEffect` definition + `ActiveEffect` instance model (keeping all attribute-related values inside `StatusEffect`).
-   - Intensity stacking vs. duration stacking with caps + Rx `.ExpireAfter(...)` auto-expiration.
-   - `.Or(...)` merge into `PlayerContextPipeline` (feeding `ContextEntry.StatusEffectEntry` into `BaseContext`/`Context` and attribute/talent grants into `ContributionSource`).
-2. **Combat Resolution Engine & Defensive Message Channel**
-   - Implement `CombatResolver` taking `(Caster Context, Target Context, SemiEnrichedAbility, Roll/Positional)`:
-     - Re-hydrates the single cast ability's stat scaling from **Stage-2 Caster `Context`**.
-     - Executes `ForCombat` talents (crit, flanking, target conditions).
-     - Emits `IncomingCombat` message -> runs Defender `ForDefensive` talents -> applies damage, vitals changes, and `StatusEffects`.
-   - Add `TriggeredAbility` (with ICD) / `PeriodicAbility` auto-cast outbox stream from Stage-2 conditional talents.
+## 4. Next Session Goals
+1. **Model Ergonomics & Pipeline Simplification Review (Priority 1):**
+   - Audit friction and boilerplate across `CharacterAttribute`, `ContextContribution` vs. `ContextEntry`, `TalentEffect`, and `EquipmentAggregator` vs. `PlayerContextPipeline` so the models fit together naturally with minimal projection/mapping glue.
+2. **Status Effect Integration with DoTs & HoTs (Priority 2 — After Model Cleanup):**
+   - Integrate `StatusEffect` / `ActiveStatus` with `DamageOverTime` and `HealOverTime` ticks and resolution-time boon/condition interpretation rules (e.g., Might/Fury formula overrides).

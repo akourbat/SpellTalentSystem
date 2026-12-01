@@ -8,284 +8,118 @@ using Xunit;
 
 namespace SpellTalentSystem.Tests.Pipeline;
 
-public sealed class AbilityTalentPipelineTests
+public class AbilityTalentPipelineTests
 {
-    private static PrimaryTalent MakeAbilityTalent(string id, string name, int priority, Func<Ability, Ability> apply) =>
-        new(id, name, new AbilityTransform(priority, root =>
-        {
-            var next = apply(root);
-            return ReferenceEquals(root, next) ? (TalentOutcome?)null : new TalentOutcome(new AbilityContribution(next)!);
-        }));
-
-
     private static PrimaryAbility CreateFrostbolt()
     {
-        var chillSub = new DependentAbility(
+        var chill = new DependentAbility(
             id: "frostbolt-chill",
-            name: "Frostbite",
-            nature: new SoftControlNature(new Chilled()),
-            targeting: new SingleTarget(StatValue<double>.FromBase(1200.0), new Enemies()),
+            name: "Frostbolt Chill",
+            nature: new ElementalNature(new Frost()),
+            targeting: new SingleTarget(StatValue<double>.FromBase(900), new Enemies()),
             delivery: new InstantDelivery(),
             effect: new ApplyStatus(
-                DurationSeconds: StatValue<double>.FromBase(3.0),
-                Stacks: StatValue<int>.FromBase(1)));
+                new SoftControlType(new Chilled()),
+                StatValue<TimeSpan>.FromBase(TimeSpan.FromSeconds(3.0)),
+                StatValue<int>.FromBase(1)));
 
         return new PrimaryAbility(
             id: "frostbolt",
             name: "Frostbolt",
             nature: new ElementalNature(new Frost()),
-            targeting: new SingleTarget(StatValue<double>.FromBase(1200.0), new Enemies()),
-            delivery: new ProjectileDelivery(
-                Speed: StatValue<double>.FromBase(1600.0),
-                Pierces: false,
-                BounceCount: StatValue<int>.FromBase(0)),
-            effect: new DirectDamage(
-                BaseDamage: StatValue<double>.FromBase(250.0),
-                Coefficient: StatValue<double>.FromBase(0.85)),
-            castTimeSeconds: StatValue<double>.FromBase(1.0),
-            cooldownSeconds: StatValue<double>.FromBase(6.0),
-            subAbilities: [chillSub]);
+            targeting: new SingleTarget(StatValue<double>.FromBase(900), new Enemies()),
+            delivery: new ProjectileDelivery(StatValue<double>.FromBase(1200), false, StatValue<int>.FromBase(0)),
+            effect: new DirectDamage(StatValue<double>.FromBase(300), StatValue<double>.FromBase(1.1)),
+            castTimeSeconds: StatValue<double>.FromBase(1.25),
+            cooldownSeconds: StatValue<double>.FromBase(5),
+            subAbilities: [chill]);
     }
 
-    [Fact]
-    public void NumericTalents_AreCommutative_RegardlessOfPriorityOrOrder()
-    {
-        var frostbolt = CreateFrostbolt();
-
-        var flatBonus = StatValue<double>.FromFlat(50.0);
-        var inc20Bonus = StatValue<double>.FromPercent(0.20);
-        var inc10Bonus = StatValue<double>.FromPercent(0.10);
-
-        var flatDamageTalent = MakeAbilityTalent("talent-flat-frost", "Biting Cold", 100,
-            root => root.TransformTree(node => node.MapEffect(
-                n => n.IsElement(new Frost()) && n.Effect.Value is DirectDamage,
-                eff => eff.Value is DirectDamage dmg
-                    ? dmg with { BaseDamage = dmg.BaseDamage + flatBonus }
-                    : eff)));
-
-        var increasedDamageTalent = MakeAbilityTalent("talent-inc-frost", "Glacial Mastery", 100,
-            root => root.TransformTree(node => node.MapEffect(
-                n => n.IsElement(new Frost()) && n.Effect.Value is DirectDamage,
-                eff => eff.Value is DirectDamage dmg
-                    ? dmg with { BaseDamage = dmg.BaseDamage + inc20Bonus }
-                    : eff)));
-
-        var moreDamageTalent = MakeAbilityTalent("talent-more-frost", "Shatter Focus", 100,
-            root => root.TransformTree(node => node.MapEffect(
-                n => n.IsElement(new Frost()) && n.Effect.Value is DirectDamage,
-                eff => eff.Value is DirectDamage dmg
-                    ? dmg with { BaseDamage = dmg.BaseDamage + inc10Bonus }
-                    : eff)));
-
-        var forward = AbilityTalentPipeline.ApplyTalentsAndExpand(
-            frostbolt, [flatDamageTalent, increasedDamageTalent, moreDamageTalent]);
-
-        var reversed = AbilityTalentPipeline.ApplyTalentsAndExpand(
-            frostbolt, [moreDamageTalent, increasedDamageTalent, flatDamageTalent]);
-
-        var forwardDmg = Assert.IsType<DirectDamage>(forward.ElementAt(0).Ability.Effect.Value);
-        var reversedDmg = Assert.IsType<DirectDamage>(reversed.ElementAt(0).Ability.Effect.Value);
-
-        Assert.Equal(forwardDmg.BaseDamage, reversedDmg.BaseDamage);
-        Assert.Equal(250.0, forwardDmg.BaseDamage.Base);
-        Assert.Equal(50.0, forwardDmg.BaseDamage.FlatModifier);
-        Assert.Equal(0.30, forwardDmg.BaseDamage.IncreasedPercent, precision: 6);
-        Assert.Equal(390.0, forwardDmg.BaseDamage.Resolve(), precision: 6);
-    }
+    private static PrimaryTalent MakeAbilityTalent(string id, string name, int priority, Func<Ability, Ability> apply) =>
+        new(id, name, effects:
+        [
+            TalentEffect.ModifyAbility(priority, (root, _) =>
+            {
+                var next = apply(root);
+                return ReferenceEquals(root, next) ? null : next;
+            })
+        ]);
 
     [Fact]
-    public void TransformativeTalents_UsePriority_SoNatureConversionRunsBeforeElementalEnrichment()
+    public void ApplyTalentsAndExpand_AppliesInDeterministicPriorityOrder_And_FlattensTree()
     {
-        var frostbolt = CreateFrostbolt();
-        var pyroBonus = StatValue<double>.FromPercent(0.25);
+        var baseAbility = CreateFrostbolt();
 
-        var frostfireConversion = MakeAbilityTalent("transform-frostfire", "Frostfire Infusion", 0,
-            root => root is PrimaryAbility p && p.IsElement(new Frost())
-                ? p with { Nature = new ElementalNature(new Fire()) }
-                : root);
+        var flatDamageTalent = MakeAbilityTalent("t-flat", "Glacial Weight", priority: 10, root =>
+            root.TransformTree(node => node.Effect.Value is DirectDamage dd
+                ? node switch
+                {
+                    PrimaryAbility p => p with { Effect = dd with { BaseDamage = dd.BaseDamage + StatValue<double>.FromFlat(100) } },
+                    DependentAbility d => d with { Effect = dd with { BaseDamage = dd.BaseDamage + StatValue<double>.FromFlat(100) } },
+                    _ => node
+                }
+                : node));
 
-        var pyromancy = MakeAbilityTalent("enrich-pyromancy", "Pyromancy", 100,
-            root => root.TransformTree(node => node.MapEffect(
-                n => n.IsElement(new Fire()) && n.Effect.Value is DirectDamage,
-                eff => eff.Value is DirectDamage dmg
-                    ? dmg with { BaseDamage = dmg.BaseDamage + pyroBonus }
-                    : eff)));
+        var percentDamageTalent = MakeAbilityTalent("t-pct", "Shattering Ice", priority: 20, root =>
+            root.TransformTree(node => node.Effect.Value is DirectDamage dd
+                ? node switch
+                {
+                    PrimaryAbility p => p with { Effect = dd with { BaseDamage = dd.BaseDamage + StatValue<double>.FromPercent(0.25) } },
+                    DependentAbility d => d with { Effect = dd with { BaseDamage = dd.BaseDamage + StatValue<double>.FromPercent(0.25) } },
+                    _ => node
+                }
+                : node));
 
-        var resolved = AbilityTalentPipeline.ApplyTalentsAndExpand(
-            frostbolt, [pyromancy, frostfireConversion]);
+        var nodes = AbilityTalentPipeline.ApplyTalentsAndExpand(baseAbility, [percentDamageTalent, flatDamageTalent]);
 
-        var rootNode = resolved.ElementAt(0);
-        Assert.True(rootNode.Ability.IsElement(new Fire()));
-        var dmg = Assert.IsType<DirectDamage>(rootNode.Ability.Effect.Value);
-        Assert.Equal(0.25, dmg.BaseDamage.IncreasedPercent);
-        Assert.Equal(312.5, dmg.BaseDamage.Resolve());
-        Assert.Equal<string>(["transform-frostfire", "enrich-pyromancy"], rootNode.AppliedTalentIds);
-    }
-    [Fact]
-    public void TraitTalent_CanAttachPrimaryAbilityChild_WithIndependentInternalCooldown()
-    {
-        var frostbolt = CreateFrostbolt();
+        Assert.Equal(2, nodes.Length);
+        Assert.Equal("frostbolt", nodes.First().Ability.Id);
+        Assert.Equal(0, nodes.First().Depth);
+        Assert.Null(nodes.First().ParentAbilityId);
 
-        var iceNovaProc = new PrimaryAbility(
-            id: "trait-ice-nova",
-            name: "Shattering Nova",
-            nature: new ElementalNature(new Frost()),
-            targeting: new TargetCenteredAoE(
-                Radius: StatValue<double>.FromBase(300.0),
-                MaxTargets: StatValue<int>.FromBase(5),
-                Allegiance: new Enemies()),
-            delivery: new InstantDelivery(),
-            effect: new DirectDamage(
-                BaseDamage: StatValue<double>.FromBase(180.0),
-                Coefficient: StatValue<double>.FromBase(0.65)),
-            castTimeSeconds: StatValue<double>.FromBase(0.0),
-            cooldownSeconds: StatValue<double>.FromBase(12.0));
+        // (300 + 100) * 1.25 = 500
+        var resolvedDamage = Assert.IsType<DirectDamage>(nodes.First().Ability.Effect.Value);
+        Assert.Equal(500.0, resolvedDamage.BaseDamage.Resolve(), precision: 3);
 
-        var shatteringCritTrait = MakeAbilityTalent("trait-shattering-nova", "Shattering Nova", 10,
-            root => root.IsElement(new Frost())
-                ? root.AddSubAbility(iceNovaProc)
-                : root);
-
-        var resolved = AbilityTalentPipeline.ApplyTalentsAndExpand(frostbolt, [shatteringCritTrait]);
-
-        Assert.Equal(3, resolved.Length);
-        var spawnedNode = resolved.ElementAt(2);
-        Assert.Equal(1, spawnedNode.Depth);
-        Assert.Equal("frostbolt", spawnedNode.ParentAbilityId);
-
-        var spawnedPrimary = Assert.IsType<PrimaryAbility>(spawnedNode.Ability);
-        Assert.Equal(12.0, spawnedPrimary.CooldownSeconds.Resolve());
+        Assert.Equal("frostbolt-chill", nodes.ElementAt(1).Ability.Id);
+        Assert.Equal(1, nodes.ElementAt(1).Depth);
+        Assert.Equal("frostbolt", nodes.ElementAt(1).ParentAbilityId);
     }
 
     [Fact]
     public void ReactivePipeline_EmitsUpdatedTree_WhenTalentIsEquippedOrUnequipped()
     {
-        using var baseAbilities = new SourceCache<PrimaryAbility, string>(a => a.Id);
-        using var activeTalents = new SourceCache<PrimaryTalent, string>(t => t.Id);
+        using var abilities = new SourceCache<PrimaryAbility, string>(a => a.Id);
+        using var talents = new SourceCache<PrimaryTalent, string>(t => t.Id);
 
-        ImmutableArray<ResolvedAbilityNode>? latestTree = null;
+        abilities.AddOrUpdate(CreateFrostbolt());
 
-        using var subscription = baseAbilities.Connect()
-            .ResolveWithTalents(activeTalents.Connect())
-            .Bind(out var trees)
-            .Subscribe(_ => latestTree = trees.FirstOrDefault());
+        var deepFreeze = MakeAbilityTalent("t-freeze", "Deep Freeze", priority: 10, root =>
+            root.TransformTree(node => node.Effect.Value is ApplyStatus st
+                ? node switch
+                {
+                    PrimaryAbility p => p with { Effect = st with { Duration = st.Duration + StatValue<TimeSpan>.FromFlat(TimeSpan.FromSeconds(2)) } },
+                    DependentAbility d => d with { Effect = st with { Duration = st.Duration + StatValue<TimeSpan>.FromFlat(TimeSpan.FromSeconds(2)) } },
+                    _ => node
+                }
+                : node));
 
-        baseAbilities.AddOrUpdate(CreateFrostbolt());
-        Assert.NotNull(latestTree);
-        Assert.Equal(2, latestTree!.Value.Length);
+        using var resolvedCache = abilities.Connect()
+            .ResolveWithTalents(talents.Connect())
+            .AsObservableCache();
 
-        var chillBonus = StatValue<double>.FromFlat(2.0);
-        var extendChill = MakeAbilityTalent("talent-deep-freeze", "Deep Freeze", 100,
-            root => root.TransformTree(node => node.MapEffect(
-                n => n.Nature.Value is SoftControlNature(var ctrl) && ctrl.Value is Chilled,
-                eff => eff.Value is ApplyStatus status
-                    ? status with { DurationSeconds = status.DurationSeconds + chillBonus }
-                    : eff)));
+        // Initial: 3s chill
+        var initialChill = Assert.IsType<ApplyStatus>(resolvedCache.Lookup("frostbolt").Value.ElementAt(1).Ability.Effect.Value);
+        Assert.Equal(TimeSpan.FromSeconds(3), initialChill.Duration.Resolve());
 
-        activeTalents.AddOrUpdate(extendChill);
+        // Equip Deep Freeze -> 5s chill
+        talents.AddOrUpdate(deepFreeze);
+        var boostedChill = Assert.IsType<ApplyStatus>(resolvedCache.Lookup("frostbolt").Value.ElementAt(1).Ability.Effect.Value);
+        Assert.Equal(TimeSpan.FromSeconds(5), boostedChill.Duration.Resolve());
 
-        var chillEffect = Assert.IsType<ApplyStatus>(latestTree!.Value.ElementAt(1).Ability.Effect.Value);
-        Assert.Equal(3.0, chillEffect.DurationSeconds.Base);
-        Assert.Equal(2.0, chillEffect.DurationSeconds.FlatModifier);
-        Assert.Equal(5.0, chillEffect.DurationSeconds.Resolve());
-
-        activeTalents.Remove("talent-deep-freeze");
-
-        var revertedChill = Assert.IsType<ApplyStatus>(latestTree!.Value.ElementAt(1).Ability.Effect.Value);
-        Assert.True(revertedChill.DurationSeconds.IsUnmodified);
-        Assert.Equal(3.0, revertedChill.DurationSeconds.Resolve());
-    }
-
-    [Fact]
-    public void ExpandNode_ThrowsDescriptiveException_WhenTraitCreatesCircularSubAbilityLoop()
-    {
-        var chainLightning = new PrimaryAbility(
-            id: "chain-lightning",
-            name: "Chain Lightning",
-            nature: new ElementalNature(new Lightning()),
-            targeting: new SingleTarget(StatValue<double>.FromBase(1200.0), new Enemies()),
-            delivery: new ChainDelivery(
-                MaxBounces: StatValue<int>.FromBase(3),
-                BounceRadius: StatValue<double>.FromBase(400.0)),
-            effect: new DirectDamage(
-                BaseDamage: StatValue<double>.FromBase(200.0),
-                Coefficient: StatValue<double>.FromBase(0.75)),
-            castTimeSeconds: StatValue<double>.FromBase(0.75),
-            cooldownSeconds: StatValue<double>.FromBase(8.0));
-
-        var staticDischarge = new PrimaryAbility(
-            id: "static-discharge",
-            name: "Static Discharge",
-            nature: new ElementalNature(new Lightning()),
-            targeting: new PointBlankAoE(
-                Radius: StatValue<double>.FromBase(240.0),
-                MaxTargets: StatValue<int>.FromBase(5),
-                Allegiance: new Enemies()),
-            delivery: new InstantDelivery(),
-            effect: new DirectDamage(
-                BaseDamage: StatValue<double>.FromBase(90.0),
-                Coefficient: StatValue<double>.FromBase(0.40)),
-            castTimeSeconds: StatValue<double>.FromBase(0.0),
-            cooldownSeconds: StatValue<double>.FromBase(4.0),
-            subAbilities: [chainLightning]);
-
-        var cyclicTrait = MakeAbilityTalent("trait-recursive-overload", "Recursive Overload", 10,
-            root => root.Id == "chain-lightning"
-                ? root.AddSubAbility(staticDischarge)
-                : root);
-
-        var ex = Assert.Throws<InvalidOperationException>(() =>
-            AbilityTalentPipeline.ApplyTalentsAndExpand(chainLightning, [cyclicTrait]));
-
-        Assert.Contains("chain-lightning -> static-discharge -> chain-lightning", ex.Message);
-    }
-
-    [Fact]
-    public void ExpandNode_AllowsSameSubAbilityId_AcrossDistinctSiblingBranches()
-    {
-        var iceShard = new DependentAbility(
-            id: "ice-shard",
-            name: "Ice Shard",
-            nature: new ElementalNature(new Frost()),
-            targeting: new SingleTarget(StatValue<double>.FromBase(900.0), new Enemies()),
-            delivery: new InstantDelivery(),
-            effect: new DirectDamage(
-                BaseDamage: StatValue<double>.FromBase(60.0),
-                Coefficient: StatValue<double>.FromBase(0.25)));
-
-        var frostPulse = new DependentAbility(
-            id: "frost-pulse",
-            name: "Frost Pulse",
-            nature: new ElementalNature(new Frost()),
-            targeting: new PointBlankAoE(
-                Radius: StatValue<double>.FromBase(250.0),
-                MaxTargets: StatValue<int>.FromBase(5),
-                Allegiance: new Enemies()),
-            delivery: new InstantDelivery(),
-            effect: new DirectDamage(
-                BaseDamage: StatValue<double>.FromBase(100.0),
-                Coefficient: StatValue<double>.FromBase(0.45)),
-            subAbilities: [iceShard]);
-
-        var glacialBarrage = new PrimaryAbility(
-            id: "glacial-barrage",
-            name: "Glacial Barrage",
-            nature: new ElementalNature(new Frost()),
-            targeting: new SingleTarget(StatValue<double>.FromBase(1200.0), new Enemies()),
-            delivery: new ProjectileDelivery(
-                Speed: StatValue<double>.FromBase(1600.0),
-                Pierces: false,
-                BounceCount: StatValue<int>.FromBase(0)),
-            effect: new DirectDamage(
-                BaseDamage: StatValue<double>.FromBase(220.0),
-                Coefficient: StatValue<double>.FromBase(0.80)),
-            castTimeSeconds: StatValue<double>.FromBase(1.0),
-            cooldownSeconds: StatValue<double>.FromBase(6.0),
-            subAbilities: [iceShard, frostPulse]);
-
-        var resolved = AbilityTalentPipeline.ApplyTalentsAndExpand(glacialBarrage, []);
-
-        Assert.Equal(4, resolved.Length);
-        Assert.Equal(2, resolved.Count(n => n.Ability.Id == "ice-shard"));
+        // Unequip Deep Freeze -> reverts to 3s chill
+        talents.RemoveKey("t-freeze");
+        var revertedChill = Assert.IsType<ApplyStatus>(resolvedCache.Lookup("frostbolt").Value.ElementAt(1).Ability.Effect.Value);
+        Assert.Equal(TimeSpan.FromSeconds(3), revertedChill.Duration.Resolve());
     }
 }

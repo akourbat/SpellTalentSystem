@@ -6,9 +6,8 @@ using SpellTalentSystem.Abilities;
 
 namespace SpellTalentSystem.Items;
 
-
 /// <summary>
-/// Closed root of the item hierarchy carrying only metadata shared across all game items.
+/// Closed root of the item hierarchy carrying metadata shared across all game items.
 /// </summary>
 public closed record GameItem
 {
@@ -42,7 +41,7 @@ public sealed record Gear : GameItem
         string description = "",
         int requiredLevel = 1,
         string? setId = null,
-        ImmutableArray<ItemEffect> baseEffects = default,
+        ImmutableArray<ItemEffect> effects = default,
         ImmutableArray<UpgradeSlot> upgradeSlots = default,
         ItemLifecycle? lifecycle = null)
         : base(id, name, description, lifecycle)
@@ -50,14 +49,14 @@ public sealed record Gear : GameItem
         Category = category;
         RequiredLevel = requiredLevel;
         SetId = setId;
-        BaseEffects = baseEffects.IsDefault ? ImmutableArray<ItemEffect>.Empty : baseEffects;
+        Effects = effects.IsDefault ? ImmutableArray<ItemEffect>.Empty : effects;
         UpgradeSlots = upgradeSlots.IsDefault ? ImmutableArray<UpgradeSlot>.Empty : upgradeSlots;
     }
 
     public GearCategory Category { get; init; }
     public int RequiredLevel { get; init; }
     public string? SetId { get; init; }
-    public ImmutableArray<ItemEffect> BaseEffects { get; init; }
+    public ImmutableArray<ItemEffect> Effects { get; init; }
     public ImmutableArray<UpgradeSlot> UpgradeSlots { get; init; }
 
     public Gear WithSlot(int slotIndex, GearUpgrade? upgrade) =>
@@ -66,9 +65,9 @@ public sealed record Gear : GameItem
     public Gear WithSlotted(GearUpgrade upgrade) =>
         this with { UpgradeSlots = UpgradeSlot.SlotFirstAvailable(UpgradeSlots, upgrade, Name) };
 
-    public IEnumerable<ItemEffect> CollectEffects()
+    public IEnumerable<ItemEffect> CollectAllEffects()
     {
-        foreach (var effect in BaseEffects)
+        foreach (var effect in Effects)
             yield return effect;
 
         foreach (var slot in UpgradeSlots)
@@ -76,7 +75,7 @@ public sealed record Gear : GameItem
             if (slot.Slotted is null)
                 continue;
 
-            foreach (var upgradeEffect in slot.Slotted.CollectEffects())
+            foreach (var upgradeEffect in slot.Slotted.CollectAllEffects())
                 yield return upgradeEffect;
         }
     }
@@ -127,7 +126,7 @@ public sealed record GearUpgrade : GameItem
     public GearUpgrade WithSlotted(GearUpgrade affix) =>
         this with { UpgradeSlots = UpgradeSlot.SlotFirstAvailable(UpgradeSlots, affix, Name) };
 
-    public IEnumerable<ItemEffect> CollectEffects()
+    public IEnumerable<ItemEffect> CollectAllEffects()
     {
         foreach (var effect in Effects)
             yield return effect;
@@ -137,7 +136,7 @@ public sealed record GearUpgrade : GameItem
             if (slot.Slotted is null)
                 continue;
 
-            foreach (var nestedEffect in slot.Slotted.CollectEffects())
+            foreach (var nestedEffect in slot.Slotted.CollectAllEffects())
                 yield return nestedEffect;
         }
     }
@@ -146,7 +145,6 @@ public sealed record GearUpgrade : GameItem
 /// <summary>
 /// Materialized combat or buff items (potions, food, utility oils, combat scrolls).
 /// </summary>
-// ConsumableItem in GameItem.cs
 public sealed record ConsumableItem : GameItem
 {
     public ConsumableItem(
@@ -177,7 +175,6 @@ public sealed record ConsumableItem : GameItem
     public TimeSpan? SpoilDuration { get; init; }
     public int Charges { get; init; }
 }
-
 
 /// <summary>
 /// Non-equippable inventory items (crafting materials, trophies, quest items, salvage kits, currency tokens).

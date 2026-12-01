@@ -99,15 +99,21 @@ public sealed record AttributeSheet
         baseClassHealth + (GetVitality() * 10.0);
 
     /// <summary>
-    /// Resolves the final duration of an <see cref="ApplyBoon"/> effect by combining the ability's
-    /// composite <see cref="ApplyBoon.Duration"/> with the caster's resolved <see cref="GetBoonDurationBonus"/>.
+    /// Resolves the final duration of an <see cref="ApplyStatus"/> effect by combining the ability's
+    /// composite <see cref="ApplyStatus.Duration"/> with the caster's resolved boon or condition duration bonus.
     /// </summary>
-    public TimeSpan ResolveBoonDuration(ApplyBoon boonEffect)
+    public TimeSpan ResolveStatusDuration(ApplyStatus statusEffect)
     {
-        var skillDuration = boonEffect.Duration.Resolve();
-        var multiplier = 1.0 + GetBoonDurationBonus();
-        return TimeSpan.FromTicks((long)Math.Round(skillDuration.Ticks * multiplier));
+        var skillDuration = statusEffect.Duration.Resolve();
+        var bonus = statusEffect.Status.Value switch
+        {
+            BoonType => GetBoonDurationBonus(),
+            ConditionType or SoftControlType => GetConditionDurationBonus(),
+            _ => 0.0
+        };
+        return TimeSpan.FromTicks((long)Math.Round(skillDuration.Ticks * (1.0 + bonus)));
     }
+
 
     public static AttributeSheet CreateLevel80Base() => new AttributeSheet(
     [

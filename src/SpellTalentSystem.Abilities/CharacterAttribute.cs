@@ -48,36 +48,44 @@ public union CharacterAttribute(
     SecondaryAttribute,
     SpecialAttribute)
 {
-    public object LeafValue => Value switch
+    public (AttributeKind Kind, StatValue<double> Stat) Deconstruct() => Value switch
     {
-        PrimaryAttribute p => p.Value!,
-        SecondaryAttribute s => s.Value!,
-        SpecialAttribute sp => sp.Value!,
+        PrimaryAttribute p => p.Value switch
+        {
+            Power(var v) => (AttributeKind.Power, v),
+            Precision(var v) => (AttributeKind.Precision, v),
+            Toughness(var v) => (AttributeKind.Toughness, v),
+            Vitality(var v) => (AttributeKind.Vitality, v),
+            _ => throw new InvalidOperationException($"Unsupported primary attribute: {p.Value}")
+        },
+        SecondaryAttribute s => s.Value switch
+        {
+            Ferocity(var v) => (AttributeKind.Ferocity, v),
+            ConditionDamage(var v) => (AttributeKind.ConditionDamage, v),
+            HealingPower(var v) => (AttributeKind.HealingPower, v),
+            Expertise(var v) => (AttributeKind.Expertise, v),
+            Concentration(var v) => (AttributeKind.Concentration, v),
+            _ => throw new InvalidOperationException($"Unsupported secondary attribute: {s.Value}")
+        },
+        SpecialAttribute sp => sp.Value switch
+        {
+            CriticalChance(var v) => (AttributeKind.CriticalChance, v),
+            CriticalDamage(var v) => (AttributeKind.CriticalDamage, v),
+            BoonDuration(var v) => (AttributeKind.BoonDuration, v),
+            ConditionDuration(var v) => (AttributeKind.ConditionDuration, v),
+            Defense(var v) => (AttributeKind.Defense, v),
+            WeaponStrength(var v) => (AttributeKind.WeaponStrength, v),
+            _ => throw new InvalidOperationException($"Unsupported special attribute: {sp.Value}")
+        },
         _ => throw new InvalidOperationException($"Unsupported CharacterAttribute case: {Value}")
-    };
-
-    public (AttributeKind Kind, StatValue<double> Stat) Deconstruct() => LeafValue switch
-    {
-        Power(var v) => (AttributeKind.Power, v),
-        Precision(var v) => (AttributeKind.Precision, v),
-        Toughness(var v) => (AttributeKind.Toughness, v),
-        Vitality(var v) => (AttributeKind.Vitality, v),
-        Ferocity(var v) => (AttributeKind.Ferocity, v),
-        ConditionDamage(var v) => (AttributeKind.ConditionDamage, v),
-        HealingPower(var v) => (AttributeKind.HealingPower, v),
-        Expertise(var v) => (AttributeKind.Expertise, v),
-        Concentration(var v) => (AttributeKind.Concentration, v),
-        CriticalChance(var v) => (AttributeKind.CriticalChance, v),
-        CriticalDamage(var v) => (AttributeKind.CriticalDamage, v),
-        BoonDuration(var v) => (AttributeKind.BoonDuration, v),
-        ConditionDuration(var v) => (AttributeKind.ConditionDuration, v),
-        Defense(var v) => (AttributeKind.Defense, v),
-        WeaponStrength(var v) => (AttributeKind.WeaponStrength, v),
-        _ => throw new InvalidOperationException($"Unsupported attribute leaf: {LeafValue}")
     };
 
     public AttributeKind Kind => Deconstruct().Kind;
     public StatValue<double> Stat => Deconstruct().Stat;
+
+    public static implicit operator CharacterAttribute(PrimaryAttribute attr) => new(attr);
+    public static implicit operator CharacterAttribute(SecondaryAttribute attr) => new(attr);
+    public static implicit operator CharacterAttribute(SpecialAttribute attr) => new(attr);
 
     public static CharacterAttribute FromKind(AttributeKind kind, StatValue<double> value) => kind switch
     {
@@ -99,10 +107,6 @@ public union CharacterAttribute(
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
     };
 
-    /// <summary>
-    /// Combines multiple attribute deltas (from Base, Equipment, Talents, Boons) per <see cref="AttributeKind"/>
-    /// using <see cref="StatValue{Double}"/> addition, preserving separate Base, FlatModifier, and IncreasedPercent buckets.
-    /// </summary>
     public static ImmutableArray<CharacterAttribute> Aggregate(IEnumerable<CharacterAttribute> attributes)
     {
         var totals = new Dictionary<AttributeKind, StatValue<double>>();

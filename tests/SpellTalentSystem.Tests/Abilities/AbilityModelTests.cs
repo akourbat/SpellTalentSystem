@@ -1,71 +1,81 @@
-using System.Linq;
+using System;
+using System.Collections.Immutable;
 using SpellTalentSystem.Abilities;
 using Xunit;
 
 namespace SpellTalentSystem.Tests.Abilities;
 
-public sealed class AbilityModelTests
+public class AbilityModelTests
 {
     [Fact]
-    public void SearingStrike_ModelsHarmfulAndBeneficialPointBlankAoEs_Separately()
+    public void PrimaryAbility_WithDependentSubAbilities_PreservesClosedHierarchyAndTypedEffects()
     {
-        var selfMightPulse = new DependentAbility(
-            id: "searing-strike-might",
-            name: "Searing Strike (Empower)",
-            nature: new BoonNature(new Might()),
-            targeting: new PointBlankAoE(
-                Radius: StatValue<double>.FromBase(300.0),
-                MaxTargets: StatValue<int>.FromBase(5),
-                Allegiance: new Allies()),
+        var chilledSubAbility = new DependentAbility(
+            id: "frostbolt-chill",
+            name: "Frostbolt Chill",
+            nature: new ElementalNature(new Frost()),
+            targeting: new SingleTarget(StatValue<double>.FromBase(900), new Enemies()),
             delivery: new InstantDelivery(),
             effect: new ApplyStatus(
-                DurationSeconds: StatValue<double>.FromBase(8.0),
-                Stacks: StatValue<int>.FromBase(3)));
+                new SoftControlType(new Chilled()),
+                StatValue<TimeSpan>.FromBase(TimeSpan.FromSeconds(3.0)),
+                StatValue<int>.FromBase(1)));
 
-        var searingStrike = new PrimaryAbility(
-            id: "searing-strike",
-            name: "Searing Strike",
-            nature: new ElementalNature(new Fire()),
-            targeting: new PointBlankAoE(
-                Radius: StatValue<double>.FromBase(240.0),
-                MaxTargets: StatValue<int>.FromBase(5),
-                Allegiance: new Enemies()),
-            delivery: new InstantDelivery(),
-            effect: new DirectDamage(
-                BaseDamage: StatValue<double>.FromBase(320.0),
-                Coefficient: StatValue<double>.FromBase(1.15)),
-            castTimeSeconds: StatValue<double>.FromBase(0.5),
-            cooldownSeconds: StatValue<double>.FromBase(8.0),
-            subAbilities: [selfMightPulse]);
+        var frostbolt = new PrimaryAbility(
+            id: "frostbolt",
+            name: "Frostbolt",
+            nature: new ElementalNature(new Frost()),
+            targeting: new SingleTarget(StatValue<double>.FromBase(900), new Enemies()),
+            delivery: new ProjectileDelivery(StatValue<double>.FromBase(1200), false, StatValue<int>.FromBase(0)),
+            effect: new DirectDamage(StatValue<double>.FromBase(300), StatValue<double>.FromBase(1.1)),
+            castTimeSeconds: StatValue<double>.FromBase(1.25),
+            cooldownSeconds: StatValue<double>.FromBase(5),
+            subAbilities: [chilledSubAbility]);
 
-        Assert.Single(searingStrike.SubAbilities);
-        Assert.IsType<DirectDamage>(searingStrike.Effect.Value);
-        Assert.IsType<ApplyStatus>(searingStrike.SubAbilities.ElementAt(0).Effect.Value);
-        Assert.Equal(240.0, ((PointBlankAoE)searingStrike.Targeting.Value!).Radius.Resolve());
-        Assert.Equal(300.0, ((PointBlankAoE)selfMightPulse.Targeting.Value!).Radius.Resolve());
+        Assert.Equal("frostbolt", frostbolt.Id);
+        Assert.Equal(1.25, frostbolt.CastTimeSeconds.Resolve());
+        Assert.Equal(5.0, frostbolt.CooldownSeconds.Resolve());
+        Assert.Single(frostbolt.SubAbilities);
+
+        var directDamage = Assert.IsType<DirectDamage>(frostbolt.Effect.Value);
+        Assert.Equal(300.0, directDamage.BaseDamage.Resolve());
+        Assert.Equal(1.1, directDamage.Coefficient.Resolve());
+
+        var subEffect = Assert.IsType<ApplyStatus>(frostbolt.SubAbilities[0].Effect.Value);
+        Assert.IsType<SoftControlType>(subEffect.Status.Value);
+        Assert.Equal(TimeSpan.FromSeconds(3.0), subEffect.Duration.Resolve());
+        Assert.Equal(1, subEffect.Stacks.Resolve());
     }
 
     [Fact]
-    public void ShieldStance_ModelsDefensiveBlock_WithDamageReductionEffect()
+    public void SelfBuffAbility_And_DamageOverTime_ResolveCompositeStatsAccurately()
     {
-        var shieldStance = new PrimaryAbility(
-            id: "shield-stance",
-            name: "Shield Stance",
-            nature: new DefensiveNature(new Block()),
+        var battleShout = new PrimaryAbility(
+            id: "battle-shout",
+            name: "Battle Shout",
+            nature: new PhysicalNature(new Bludgeoning()),
             targeting: new SelfTarget(),
-            delivery: new ChanneledDelivery(
-                DurationSeconds: StatValue<double>.FromBase(3.0),
-                TickIntervalSeconds: StatValue<double>.FromBase(0.5)),
-            effect: new ModifyIncomingDamage(
-                Category: new AllDamageCategory(),
-                Multiplier: StatValue<double>.FromBase(0.0),
-                DurationSeconds: StatValue<double>.FromBase(3.0)),
-            castTimeSeconds: StatValue<double>.FromBase(0.0),
-            cooldownSeconds: StatValue<double>.FromBase(25.0));
+            delivery: new InstantDelivery(),
+            effect: new ApplyStatus(
+                new BoonType(new Might()),
+                StatValue<TimeSpan>.FromBase(TimeSpan.FromSeconds(8.0)),
+                StatValue<int>.FromBase(3)),
+            castTimeSeconds: StatValue<double>.FromBase(0),
+            cooldownSeconds: StatValue<double>.FromBase(20));
 
-        Assert.IsType<DefensiveNature>(shieldStance.Nature.Value);
-        Assert.IsType<SelfTarget>(shieldStance.Targeting.Value);
-        var reduction = Assert.IsType<ModifyIncomingDamage>(shieldStance.Effect.Value);
-        Assert.Equal(0.0, reduction.Multiplier.Resolve());
+        var statusEffect = Assert.IsType<ApplyStatus>(battleShout.Effect.Value);
+        var boonType = Assert.IsType<BoonType>(statusEffect.Status.Value);
+        Assert.IsType<Might>(boonType.Value);
+        Assert.Equal(TimeSpan.FromSeconds(8.0), statusEffect.Duration.Resolve());
+        Assert.Equal(3, statusEffect.Stacks.Resolve());
+
+        var bleed = new DamageOverTime(
+            BaseDamagePerTick: new StatValue<double>(50, FlatModifier: 20, IncreasedPercent: 0.5),
+            CoefficientPerTick: StatValue<double>.FromBase(0.25),
+            DurationSeconds: StatValue<double>.FromBase(6),
+            TickIntervalSeconds: StatValue<double>.FromBase(1));
+
+        // (50 + 20) * (1 + 0.5) = 105
+        Assert.Equal(105.0, bleed.BaseDamagePerTick.Resolve());
     }
 }

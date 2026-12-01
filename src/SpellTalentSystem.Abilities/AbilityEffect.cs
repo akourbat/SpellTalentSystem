@@ -39,9 +39,8 @@ public sealed record DirectHeal(StatValue<double> BaseHeal, StatValue<double> Co
 public sealed record HealOverTime(StatValue<double> BaseHealPerTick, StatValue<double> CoefficientPerTick, StatValue<double> DurationSeconds, StatValue<double> TickIntervalSeconds);
 public sealed record BarrierEffect(StatValue<double> BaseBarrier, StatValue<double> Coefficient, StatValue<double> DurationSeconds);
 public sealed record ApplyControl(ControlPayload Control);
-public sealed record ApplyStatus(StatValue<double> DurationSeconds, StatValue<int> Stacks);
-public sealed record ApplyBoon(BoonType Boon, StatValue<TimeSpan> Duration, StatValue<int> Stacks);
-public sealed record RemoveStatus(StatValue<int> Count);
+public sealed record ApplyStatus(StatusClassification Status, StatValue<TimeSpan> Duration, StatValue<int> Stacks);
+public sealed record RemoveStatus(StatusClassification? Filter, StatValue<int> Count);
 public sealed record GrantDefense(StatValue<double> DurationSeconds, StatValue<int>? MaxHits);
 public sealed record ModifyIncomingDamage(DamageCategory Category, StatValue<double> Multiplier, StatValue<double> DurationSeconds);
 public readonly record struct BreakStun;
@@ -61,7 +60,6 @@ public union AbilityEffect(
     BarrierEffect,
     ApplyControl,
     ApplyStatus,
-    ApplyBoon,
     RemoveStatus,
     GrantDefense,
     ModifyIncomingDamage,

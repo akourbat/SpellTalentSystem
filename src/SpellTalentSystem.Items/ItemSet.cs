@@ -1,18 +1,22 @@
+using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 
 namespace SpellTalentSystem.Items;
 
-/// <summary>
-/// A single threshold tier within an item or rune set (e.g., 2-piece, 4-piece, 6-piece).
-/// </summary>
-public sealed record SetBonusTier(
+public sealed record ItemSetTier(
     int RequiredPieces,
     ImmutableArray<ItemEffect> Effects);
 
-/// <summary>
-/// Defines tiered bonuses unlocked by equipping multiple items or enhancements sharing <see cref="SetId"/>.
-/// </summary>
 public sealed record ItemSetDefinition(
     string SetId,
     string Name,
-    ImmutableArray<SetBonusTier> Tiers);
+    ImmutableArray<ItemSetTier> Tiers)
+{
+    public IEnumerable<ItemEffect> GetUnlockedEffects(int equippedPieceCount) =>
+        Tiers
+            .Where(t => equippedPieceCount >= t.RequiredPieces)
+            .OrderBy(t => t.RequiredPieces)
+            .SelectMany(t => t.Effects);
+}
